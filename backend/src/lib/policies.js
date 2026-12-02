@@ -68,6 +68,18 @@ export function canAcceptOffer(selectedCount) {
 }
 
 /**
+ * Prisma where clause for applications that count toward the 2-offer university cap
+ * (Selected offers where student has not declined).
+ */
+export function activeOffersWhere(studentId) {
+  return {
+    studentId,
+    status: 'SELECTED',
+    OR: [{ offerStatus: null }, { offerStatus: { not: 'DECLINED' } }]
+  };
+}
+
+/**
  * Prevents formula injection (CSV/Excel DDE injection) by escaping special initial symbols.
  */
 export function safeSpreadsheetText(v) {

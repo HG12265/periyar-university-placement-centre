@@ -49,6 +49,7 @@ import {
   applicationRow,
   applicationInclude
 } from '../lib/excel.js';
+import { buildInstitutionalAnalytics } from '../lib/analytics.js';
 
 const r = Router();
 
@@ -66,32 +67,47 @@ r.get(
   '/dashboard',
   asyncRoute(async (req, res) => {
     const [
-      students,
       companies,
       jobs,
       approved,
       pending,
-      applications,
       depts,
+      allStudents,
+      allApplications,
       selected
     ] = await Promise.all([
-      db.student.count(),
       db.company.count(),
       db.job.count(),
       db.job.count({ where: { approval: 'APPROVED' } }),
       db.job.count({ where: { approval: 'PENDING' } }),
-      db.application.count(),
-      db.department.findMany({ select: { id: true, name: true } }),
+      db.department.findMany({
+        where: { active: true },
+        include: { programmes: { where: { active: true } } },
+        orderBy: { name: 'asc' }
+      }),
+      db.student.findMany({
+        select: { id: true, departmentId: true, programmeId: true, passingYear: true }
+      }),
+      db.application.findMany({
+        select: {
+          studentId: true,
+          status: true,
+          offerStatus: true,
+          selectedAt: true,
+          student: {
+            select: { departmentId: true, programmeId: true, passingYear: true }
+          }
+        }
+      }),
       reportRows()
     ]);
 
     const unique = new Set(selected.map((a) => a.studentId));
-    const byDepartment = depts.map((d) => ({
-      name: d.name,
-      placed: new Set(
-        selected.filter((a) => a.student.departmentId === d.id).map((a) => a.studentId)
-      ).size
-    }));
+    const analytics = buildInstitutionalAnalytics({
+      departments: depts,
+      students: allStudents,
+      applications: allApplications
+    });
 
     const monthly = {};
     for (const a of selected) {
@@ -101,16 +117,19 @@ r.get(
 
     res.json({
       stats: {
-        students,
+        students: allStudents.length,
         companies,
         jobs,
         approved,
         pending,
-        applications,
+        applications: allApplications.length,
         placed: unique.size,
-        offers: selected.length
+        offers: selected.length,
+        acceptedOffers: selected.filter((a) => a.offerStatus === 'ACCEPTED').length
       },
-      byDepartment,
+      byDepartment: analytics.byDepartment,
+      byProgramme: analytics.byProgramme,
+      byYear: analytics.byYear,
       monthly: Object.entries(monthly).map(([month, count]) => ({ month, count }))
     });
   })
@@ -613,6 +632,9 @@ const adminStudentInclude = {
   education: {
     orderBy: { passingYear: 'desc' }
   },
+  backlogs: {
+    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }]
+  },
   skills: true,
   projects: true,
   internships: true,
@@ -634,6 +656,7 @@ const studentDirectoryHeaders = [
   ['department', 'Department', 26],
   ['programme', 'Programme', 28],
   ['year', 'Passing Year', 16],
+  ['activeBacklogs', 'Active Backlogs', 16],
   ['status', 'Account Status', 16],
   ['applicationsCount', 'Total Applications', 18]
 ];
@@ -690,6 +713,7 @@ r.get(
       department: s.department?.name || '',
       programme: s.programme?.name || '',
       year: s.passingYear || '',
+      activeBacklogs: (s.backlogs || []).filter((b) => b.status === 'ACTIVE').length,
       status: s.user?.status || 'ACTIVE',
       applicationsCount: s._count?.applications || 0
     }));
@@ -764,6 +788,7 @@ r.delete(
         });
       }
       await tx.education.deleteMany({ where: { studentId: student.id } });
+      await tx.studentBacklog.deleteMany({ where: { studentId: student.id } });
       await tx.studentSkill.deleteMany({ where: { studentId: student.id } });
       await tx.studentProject.deleteMany({ where: { studentId: student.id } });
       await tx.internship.deleteMany({ where: { studentId: student.id } });
@@ -794,54 +819,54 @@ r.get(
     const programmeId = req.query.programmeId;
     const year = req.query.year;
 
-    const departments = await db.department.findMany({
-      where: { active: true },
-      include: { programmes: true },
-      orderBy: { name: 'asc' }
-    });
-
     const where = {};
     if (departmentId) where.student = { ...(where.student || {}), departmentId };
     if (programmeId) where.student = { ...(where.student || {}), programmeId };
     if (year) where.student = { ...(where.student || {}), passingYear: integer(year, 'Year') };
 
-    const selected = await reportRows(where);
-    const allSelected = await reportRows();
+    const [departments, allStudents, allApplications, selected] = await Promise.all([
+      db.department.findMany({
+        where: { active: true },
+        include: { programmes: { where: { active: true } } },
+        orderBy: { name: 'asc' }
+      }),
+      db.student.findMany({
+        select: { id: true, departmentId: true, programmeId: true, passingYear: true }
+      }),
+      db.application.findMany({
+        select: {
+          studentId: true,
+          status: true,
+          offerStatus: true,
+          student: {
+            select: { departmentId: true, programmeId: true, passingYear: true }
+          }
+        }
+      }),
+      reportRows(where)
+    ]);
 
-    const counts = departments.map((d) => ({
-      id: d.id,
-      name: d.name,
-      programmes: d.programmes.map((p) => ({
-        id: p.id,
-        name: p.name,
-        years: [
-          ...new Set(
-            allSelected
-              .filter((a) => a.student.programmeId === p.id)
-              .map((a) => a.student.passingYear)
-          )
-        ].sort((a, b) => b - a),
-        placed: new Set(
-          allSelected
-            .filter((a) => a.student.programmeId === p.id)
-            .map((a) => a.studentId)
-        ).size
-      })),
-      placed: new Set(
-        allSelected
-          .filter((a) => a.student.departmentId === d.id)
-          .map((a) => a.studentId)
-      ).size
-    }));
+    const analytics = buildInstitutionalAnalytics({
+      departments,
+      students: allStudents,
+      applications: allApplications
+    });
 
     res.json({
-      departments: counts,
+      departments: analytics.byDepartment,
+      byDepartment: analytics.byDepartment,
+      byProgramme: analytics.byProgramme,
+      byYear: analytics.byYear,
       uniquePlaced: new Set(selected.map((a) => a.studentId)).size,
       selectedOffers: selected.length,
+      acceptedOffers: selected.filter((a) => a.offerStatus === 'ACCEPTED').length,
       rows: selected.map((a) => ({
         ...applicationRow(a),
         id: a.id,
-        selectedAt: a.selectedAt
+        selectedAt: a.selectedAt,
+        offerStatus: a.offerStatus || 'PENDING',
+        offerLetterFileId: a.offerLetterFileId || null,
+        offerLetterName: a.offerLetterName || null
       }))
     });
   })

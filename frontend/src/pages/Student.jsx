@@ -60,7 +60,8 @@ import {
   FileUpload,
   DateFmt,
   AnnouncementAttachment,
-  JobAttachment
+  JobAttachment,
+  CompanyProfileModal
 } from '../components/UI.jsx';
 
 // ============================================================================
@@ -96,12 +97,18 @@ export function StudentDashboard() {
 
       <StatGrid
         items={[
-          [`${s.profileCompletion}%`, 'Profile Completion', 'profile'],
-          [s.eligibleJobs, 'Eligible Active Jobs', 'jobs'],
-          [s.applications, 'My Applications', 'applications'],
-          [s.shortlisted, 'Shortlisted', 'reports'],
-          [s.selected, 'Selected Offers', 'reports']
-        ].map(([value, label, icon]) => ({ value, label, icon }))}
+          { value: `${s.profileCompletion}%`, label: 'Profile Completion', icon: 'profile' },
+          { value: s.eligibleJobs, label: 'Eligible Active Jobs', icon: 'jobs' },
+          { value: s.applications, label: 'My Applications', icon: 'applications' },
+          { value: s.shortlisted, label: 'Shortlisted', icon: 'reports' },
+          {
+            value: s.selected,
+            label: 'Selected Offers',
+            icon: 'reports',
+            note: `${s.acceptedOffers ?? 0} accepted · Track offers →`,
+            to: '/dashboard/status'
+          }
+        ]}
       />
 
       <div className="content-grid">
@@ -176,9 +183,46 @@ export function StudentProfile() {
   const { data, loading, reload } = useLoad('/student/profile');
   const { execute, message, error, busy } = useAction();
   const [editing, setEditing] = useState(false);
+  const [backlogModal, setBacklogModal] = useState(null);
 
   if (loading) return <Loading />;
   if (!data) return <Notice type="error" message="Student profile unavailable" />;
+
+  const backlogs = data.backlogs || [];
+  const activeBacklogsCount = backlogs.filter((b) => b.status === 'ACTIVE').length;
+  const clearedBacklogsCount = backlogs.filter((b) => b.status === 'CLEARED').length;
+
+  const backlogFields = [
+    { name: 'subjectName', label: 'Subject / Paper Name', required: true },
+    { name: 'subjectCode', label: 'Subject Code (Optional)' },
+    {
+      name: 'semester',
+      label: 'Semester',
+      type: 'select',
+      options: [
+        'Semester 1',
+        'Semester 2',
+        'Semester 3',
+        'Semester 4',
+        'Semester 5',
+        'Semester 6',
+        'Semester 7',
+        'Semester 8',
+        'Other'
+      ]
+    },
+    {
+      name: 'status',
+      label: 'Backlog Status',
+      type: 'select',
+      options: [
+        { label: 'Active (Standing Arrear)', value: 'ACTIVE' },
+        { label: 'Cleared', value: 'CLEARED' }
+      ],
+      required: true
+    },
+    { name: 'remarks', label: 'Remarks / Notes (Optional)', type: 'textarea', wide: true }
+  ];
 
   const fields = [
     { name: 'phone', label: 'Phone' },
@@ -194,7 +238,7 @@ export function StudentProfile() {
       <PageHeading
         eyebrow="Your professional identity"
         title="Student Profile"
-        description="University-managed details are protected. Contact your coordinator for official academic corrections."
+        description="University-managed details are protected. You can manage your contact links and Backlogs / Arrears details here."
         action={<Button onClick={() => setEditing(true)}>Edit Profile</Button>}
       />
 
@@ -235,6 +279,14 @@ export function StudentProfile() {
             <div className="info-pair">
               <small>Phone</small>
               <strong>{data.phone || 'Not added'}</strong>
+            </div>
+            <div className="info-pair">
+              <small>Backlogs / Arrears</small>
+              <strong style={{ color: activeBacklogsCount > 0 ? '#b91c1c' : '#065f46' }}>
+                {activeBacklogsCount > 0
+                  ? `${activeBacklogsCount} Active${clearedBacklogsCount > 0 ? ` · ${clearedBacklogsCount} Cleared` : ''}`
+                  : `0 Active${clearedBacklogsCount > 0 ? ` (${clearedBacklogsCount} Cleared)` : ' (All Clear)'}`}
+              </strong>
             </div>
           </div>
         </Card>
@@ -292,6 +344,112 @@ export function StudentProfile() {
         </div>
       </Card>
 
+      <Card
+        title="Backlogs / Arrears"
+        action={
+          <Button icon={PlusCircle} onClick={() => setBacklogModal({ status: 'ACTIVE' })}>
+            Add Backlog / Arrear
+          </Button>
+        }
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 14
+          }}
+        >
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <span
+              className="resume-meta-pill"
+              style={
+                activeBacklogsCount > 0
+                  ? { background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', fontWeight: 700 }
+                  : { background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', fontWeight: 700 }
+              }
+            >
+              Standing Active Backlogs: {activeBacklogsCount}
+            </span>
+            <span
+              className="resume-meta-pill"
+              style={{ background: '#f8fafc', color: '#334155', border: '1px solid #cbd5e1', fontWeight: 600 }}
+            >
+              Cleared Arrears: {clearedBacklogsCount}
+            </span>
+          </div>
+          <small className="muted">
+            Displayed on your profile & resume. Only you can add, edit, or delete backlog entries.
+          </small>
+        </div>
+
+        {backlogs.length > 0 ? (
+          <DataTable
+            rows={backlogs}
+            columns={[
+              {
+                key: 'subjectName',
+                label: 'Subject / Paper',
+                render: (r) => (
+                  <div>
+                    <strong style={{ color: '#0f233a' }}>{r.subjectName}</strong>
+                    {r.subjectCode && (
+                      <div style={{ fontSize: 11.5, color: '#64748b' }}>Code: {r.subjectCode}</div>
+                    )}
+                  </div>
+                )
+              },
+              { key: 'semester', label: 'Semester', render: (r) => r.semester || '—' },
+              { key: 'status', label: 'Status', render: (r) => <Badge value={r.status} /> },
+              { key: 'remarks', label: 'Remarks', render: (r) => r.remarks || '—' },
+              {
+                key: 'id',
+                label: 'Manage',
+                render: (r) => (
+                  <div className="mini-actions">
+                    <button className="mini-btn" onClick={() => setBacklogModal(r)}>
+                      Edit
+                    </button>
+                    <button
+                      className="mini-btn danger"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (confirm(`Delete backlog entry "${r.subjectName}"?`)) {
+                          const ok = await execute(() => api.delete(`/student/backlogs/${r.id}`));
+                          if (ok) reload();
+                        }
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )
+              }
+            ]}
+          />
+        ) : (
+          <div
+            style={{
+              padding: '16px 18px',
+              borderRadius: 10,
+              background: '#ecfdf5',
+              border: '1px solid #a7f3d0',
+              color: '#065f46',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              fontSize: 13.5,
+              fontWeight: 600
+            }}
+          >
+            <CheckCircle2 size={18} color="#059669" />
+            <span>Zero Backlogs / Arrears — No active or cleared arrear entries added.</span>
+          </div>
+        )}
+      </Card>
+
       {editing && (
         <Modal title="Edit Student Profile" onClose={() => setEditing(false)}>
           <CrudForm
@@ -300,6 +458,27 @@ export function StudentProfile() {
             onSave={(v) => api.patch('/student/profile', v)}
             onClose={(ok) => {
               setEditing(false);
+              if (ok) reload();
+            }}
+          />
+        </Modal>
+      )}
+
+      {backlogModal && (
+        <Modal
+          title={backlogModal.id ? 'Edit Backlog / Arrear Entry' : 'Add Backlog / Arrear Entry'}
+          onClose={() => setBacklogModal(null)}
+        >
+          <CrudForm
+            fields={backlogFields}
+            initial={backlogModal}
+            onSave={(v) =>
+              backlogModal.id
+                ? api.patch(`/student/backlogs/${backlogModal.id}`, v)
+                : api.post('/student/backlogs', v)
+            }
+            onClose={(ok) => {
+              setBacklogModal(null);
               if (ok) reload();
             }}
           />
@@ -793,6 +972,10 @@ export function StudentJobs() {
                           <IndianRupee size={14} style={{ flexShrink: 0 }} />
                           <span>{formatPackage(j)}</span>
                         </div>
+                        <div className="job-meta-item" title="Number of Openings">
+                          <Users size={14} color="#167d8d" style={{ flexShrink: 0 }} />
+                          <span>Openings: <strong>{j.openings ?? 0}</strong></span>
+                        </div>
                         <div
                           className={`job-meta-item ${deadlineSoon ? 'deadline-soon' : isExpired ? 'deadline-expired' : ''}`}
                           title="Application Deadline"
@@ -1061,6 +1244,10 @@ export function ApplyJob() {
               <strong>{formatPackage(data)}</strong>
             </div>
             <div className="info-pair">
+              <small>Number of Openings</small>
+              <strong>{data.openings ?? 0}</strong>
+            </div>
+            <div className="info-pair">
               <small>Work Mode</small>
               <strong>{data.workMode}</strong>
             </div>
@@ -1200,181 +1387,7 @@ export function ApplyJob() {
       </div>
 
       {showCompany && (
-        <Modal title="Company Details" onClose={() => setShowCompany(false)}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 18 }}>
-            <div className="job-drive-logo" style={{ width: 64, height: 64, borderRadius: 16 }}>
-              {company.logoFileId ? (
-                <img
-                  src={fileUrl(company.logoFileId)}
-                  alt={`${company.name} logo`}
-                  crossOrigin="anonymous"
-                />
-              ) : (
-                <Building2 size={28} />
-              )}
-            </div>
-            <div>
-              <h3 style={{ margin: '0 0 4px', fontSize: 20, color: '#0f233a' }}>
-                {company.name}
-              </h3>
-              {company.industry && <Badge value={company.industry} />}
-            </div>
-          </div>
-
-          <div className="info-grid">
-            <div className="info-pair">
-              <small>Industry</small>
-              <strong>{company.industry || 'Not specified'}</strong>
-            </div>
-            <div className="info-pair">
-              <small>Employee Size</small>
-              <strong>{company.employeeSize || 'Not specified'}</strong>
-            </div>
-            <div className="info-pair">
-              <small>Founded Year</small>
-              <strong>{company.foundedYear || 'Not specified'}</strong>
-            </div>
-          </div>
-
-          <div
-            style={{
-              marginTop: 14,
-              padding: 14,
-              borderRadius: 12,
-              background: '#f8fbfd',
-              border: '1px solid #e3ebf3'
-            }}
-          >
-            <small
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                fontWeight: 700,
-                color: '#0f233a',
-                marginBottom: 6
-              }}
-            >
-              <MapPin size={14} color="#167d8d" /> Head Office Address
-            </small>
-            <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.7, color: '#475569', whiteSpace: 'pre-wrap' }}>
-              {company.address || 'Address not provided by company.'}
-            </p>
-          </div>
-
-          <div style={{ marginTop: 14 }}>
-            <small
-              style={{
-                display: 'block',
-                fontWeight: 700,
-                color: '#0f233a',
-                marginBottom: 6
-              }}
-            >
-              About Company
-            </small>
-            <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.8, color: '#475569', whiteSpace: 'pre-wrap' }}>
-              {company.description || 'No company overview provided yet.'}
-            </p>
-          </div>
-
-          {(company.contactName ||
-            company.contactDesignation ||
-            company.contactPhone ||
-            company.contactEmail) && (
-              <div
-                style={{
-                  marginTop: 16,
-                  padding: 14,
-                  borderRadius: 12,
-                  background: '#f8fbfd',
-                  border: '1px solid #e3ebf3'
-                }}
-              >
-                <small
-                  style={{
-                    display: 'block',
-                    fontWeight: 700,
-                    color: '#0f233a',
-                    marginBottom: 10
-                  }}
-                >
-                  Company Contact Details
-                </small>
-                <div className="info-grid" style={{ margin: 0 }}>
-                  <div className="info-pair">
-                    <small>Contact Person</small>
-                    <strong>{company.contactName || '—'}</strong>
-                  </div>
-                  <div className="info-pair">
-                    <small>Designation</small>
-                    <strong>{company.contactDesignation || '—'}</strong>
-                  </div>
-                  <div className="info-pair">
-                    <small>Mobile Number</small>
-                    <strong>{company.contactPhone || '—'}</strong>
-                  </div>
-                  <div className="info-pair">
-                    <small>Email ID</small>
-                    <strong>{company.contactEmail || '—'}</strong>
-                  </div>
-                </div>
-              </div>
-            )}
-
-          {(company.website || company.linkedin || company.twitter) && (
-            <div
-              style={{
-                marginTop: 18,
-                paddingTop: 14,
-                borderTop: '1px solid #e2e8f0',
-                display: 'flex',
-                gap: 10,
-                flexWrap: 'wrap'
-              }}
-            >
-              {company.website && (
-                <a
-                  href={company.website}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mini-btn"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
-                >
-                  <Globe size={14} /> Official Website <ExternalLink size={12} />
-                </a>
-              )}
-              {company.linkedin && (
-                <a
-                  href={company.linkedin}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mini-btn"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
-                >
-                  <Users size={14} /> LinkedIn <ExternalLink size={12} />
-                </a>
-              )}
-              {company.twitter && (
-                <a
-                  href={company.twitter}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mini-btn"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
-                >
-                  <ExternalLink size={13} /> X / Twitter
-                </a>
-              )}
-            </div>
-          )}
-
-          <div style={{ marginTop: 20, display: 'flex', justifyContent: 'flex-end' }}>
-            <Button variant="outline" onClick={() => setShowCompany(false)}>
-              Close
-            </Button>
-          </div>
-        </Modal>
+        <CompanyProfileModal company={company} onClose={() => setShowCompany(false)} />
       )}
     </>
   );
@@ -1387,21 +1400,228 @@ export function ApplyJob() {
  * Track status and timeline milestones for all submitted student applications.
  */
 export function ApplicationTracking() {
-  const { data, loading } = useLoad('/student/applications');
+  const { data, loading, reload } = useLoad('/student/applications');
   const [selected, setSelected] = useState(null);
+  const [responseNote, setResponseNote] = useState('');
+  const { execute, message, error, busy } = useAction();
+
+  async function respondOffer(app, decision) {
+    const label = decision === 'ACCEPTED' ? 'ACCEPT this job offer' : 'DECLINE this job offer';
+    const extra =
+      decision === 'DECLINED'
+        ? ' Declining will free this slot in your 2-offer placement limit.'
+        : ' Once accepted, this offer confirmation is recorded with the company and university.';
+    if (!confirm(`Are you sure you want to ${label}?${extra}`)) return;
+
+    const r = await execute(() =>
+      api.post(`/student/applications/${app.id}/respond-offer`, {
+        decision,
+        note: responseNote
+      })
+    );
+    if (r) {
+      setResponseNote('');
+      if (selected?.id === app.id) {
+        setSelected((prev) => (prev ? { ...prev, ...r } : null));
+      }
+      reload();
+    }
+  }
+
+  const offers = (data || []).filter((a) => a.status === 'SELECTED');
 
   return (
     <>
       <PageHeading
         eyebrow="Your recruitment journey"
-        title="Application Tracking"
-        description="Follow every application from submission to shortlist and final selection."
+        title="Application Tracking & Offers"
+        description="Follow every application from submission to shortlist, download offer letters, and respond to selected placement offers."
       />
+
+      <Notice message={message} />
+      <Notice message={error} type="error" />
+
+      {offers.length > 0 && !loading && (
+        <Card title="Selected Placement Offers">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {offers.map((a) => {
+              const offerStatus = a.offerStatus || 'PENDING';
+              const hasLetter = Boolean(a.offerLetterFileId);
+              return (
+                <div
+                  key={a.id}
+                  style={{
+                    padding: '16px 18px',
+                    borderRadius: 12,
+                    border:
+                      offerStatus === 'ACCEPTED'
+                        ? '1.5px solid #86efac'
+                        : offerStatus === 'DECLINED'
+                          ? '1.5px solid #fecaca'
+                          : '1.5px solid #bae6fd',
+                    background:
+                      offerStatus === 'ACCEPTED'
+                        ? '#f0fdf4'
+                        : offerStatus === 'DECLINED'
+                          ? '#fef2f2'
+                          : '#f0f9ff',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 10
+                    }}
+                  >
+                    <div>
+                      <strong style={{ fontSize: 16, color: '#0f233a', display: 'block' }}>
+                        {a.job.title} — {a.job.company.name}
+                      </strong>
+                      <small className="muted">
+                        Selected on <DateFmt value={a.selectedAt || a.createdAt} />
+                      </small>
+                    </div>
+                    <Badge
+                      value={
+                        offerStatus === 'ACCEPTED'
+                          ? 'OFFER ACCEPTED'
+                          : offerStatus === 'DECLINED'
+                            ? 'OFFER DECLINED'
+                            : hasLetter
+                              ? 'OFFER LETTER RECEIVED'
+                              : 'AWAITING OFFER LETTER'
+                      }
+                    />
+                  </div>
+
+                  {hasLetter ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <FileText size={18} color="#0e7490" />
+                        <div>
+                          <strong style={{ fontSize: 13.5, color: '#0f233a', display: 'block' }}>
+                            {a.offerLetterName || 'Official Offer Letter'}
+                          </strong>
+                          {a.offerUploadedAt && (
+                            <small className="muted">
+                              Uploaded on <DateFmt value={a.offerUploadedAt} />
+                            </small>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mini-actions" style={{ display: 'flex', gap: 8 }}>
+                        <a
+                          className="mini-btn"
+                          href={fileUrl(a.offerLetterFileId, true)}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+                        >
+                          <ExternalLink size={13} /> Preview Offer Letter
+                        </a>
+                        <a
+                          className="mini-btn primary"
+                          href={fileUrl(a.offerLetterFileId)}
+                          download
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+                        >
+                          <Download size={13} /> Download Offer Letter
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        background: '#fffbeb',
+                        border: '1px solid #fde68a',
+                        color: '#92400e',
+                        fontSize: 13,
+                        fontWeight: 500
+                      }}
+                    >
+                      ⏳ Congratulations on being selected! The company has not uploaded your official Offer Letter yet. Once uploaded, you will be able to download it and click <strong>Accept Offer</strong>.
+                    </div>
+                  )}
+
+                  {offerStatus === 'PENDING' && hasLetter && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                        paddingTop: 6
+                      }}
+                    >
+                      <input
+                        type="text"
+                        placeholder="Optional response note for recruiter..."
+                        value={responseNote}
+                        onChange={(e) => setResponseNote(e.target.value)}
+                        style={{
+                          flex: '1 1 240px',
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          border: '1px solid #cbd5e1',
+                          fontSize: 13
+                        }}
+                      />
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <Button
+                          variant="danger"
+                          disabled={busy}
+                          onClick={() => respondOffer(a, 'DECLINED')}
+                        >
+                          Decline Offer
+                        </Button>
+                        <Button
+                          disabled={busy}
+                          onClick={() => respondOffer(a, 'ACCEPTED')}
+                        >
+                          <CheckCircle2 size={16} /> Accept Offer
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {offerStatus !== 'PENDING' && a.offerRespondedAt && (
+                    <small className="muted" style={{ fontWeight: 600 }}>
+                      Responded on <DateFmt value={a.offerRespondedAt} />
+                      {a.offerResponseNote ? ` — "${a.offerResponseNote}"` : ''}
+                    </small>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {loading ? (
         <Loading />
       ) : (
-        <Card>
+        <Card title="All Submitted Applications">
           <DataTable
             rows={data.map((a) => ({
               ...a,
@@ -1443,13 +1663,24 @@ export function ApplicationTracking() {
                 }
               },
               { key: 'appliedAt', label: 'Applied', render: (r) => <DateFmt value={r.appliedAt} /> },
-              { key: 'status', label: 'Status', render: (r) => <Badge value={r.status} /> },
+              {
+                key: 'status',
+                label: 'Status & Offer',
+                render: (r) => (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <Badge value={r.status} />
+                    {r.status === 'SELECTED' && (
+                      <Badge value={r.offerStatus || 'PENDING'} />
+                    )}
+                  </div>
+                )
+              },
               {
                 key: 'id',
                 label: 'View',
                 render: (r) => (
                   <button className="mini-btn" onClick={() => setSelected(r)}>
-                    Timeline
+                    {r.status === 'SELECTED' ? 'Timeline & Offer' : 'Timeline'}
                   </button>
                 )
               }
@@ -1464,11 +1695,56 @@ export function ApplicationTracking() {
           onClose={() => setSelected(null)}
         >
           <p className="muted">{selected.job.company.name}</p>
-          <Badge value={selected.status} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            <Badge value={selected.status} />
+            {selected.status === 'SELECTED' && (
+              <Badge value={selected.offerStatus || 'PENDING'} />
+            )}
+          </div>
+
+          {selected.status === 'SELECTED' && selected.offerLetterFileId && (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 10,
+                background: '#f8fafc',
+                border: '1px solid #cbd5e1',
+                marginBottom: 14,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap'
+              }}
+            >
+              <strong style={{ fontSize: 13 }}>{selected.offerLetterName || 'Offer Letter'}</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <a
+                  className="mini-btn"
+                  href={fileUrl(selected.offerLetterFileId, true)}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ textDecoration: 'none' }}
+                >
+                  Preview
+                </a>
+                <a
+                  className="mini-btn primary"
+                  href={fileUrl(selected.offerLetterFileId)}
+                  download
+                  style={{ textDecoration: 'none' }}
+                >
+                  Download
+                </a>
+              </div>
+            </div>
+          )}
+
           <div className="timeline-list">
             {selected.history.map((h) => (
               <div className="timeline-row" key={h.id}>
                 <strong>{h.toStatus}</strong>
+                {h.note && <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>{h.note}</div>}
                 <br />
                 <DateFmt value={h.createdAt} />
               </div>

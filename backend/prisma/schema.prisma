@@ -34,6 +34,12 @@ enum ApplicationStatus {
   REJECTED
 }
 
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
 enum AnnouncementAudience {
   COORDINATORS
   DEPARTMENT_STUDENTS
@@ -140,6 +146,7 @@ model Student {
   department Department @relation(fields: [departmentId], references: [id])
   programme Programme @relation(fields: [programmeId], references: [id])
   education Education[]
+  backlogs StudentBacklog[]
   skills StudentSkill[]
   projects StudentProject[]
   internships Internship[]
@@ -159,6 +166,19 @@ model Education {
   score Decimal @db.Decimal(5,2)
   scale String @db.VarChar(20)
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+}
+model StudentBacklog {
+  id String @id @default(uuid()) @db.VarChar(36)
+  studentId String @db.VarChar(36)
+  subjectName String @db.VarChar(191)
+  subjectCode String? @db.VarChar(40)
+  semester String? @db.VarChar(40)
+  status String @default("ACTIVE") @db.VarChar(20)
+  remarks String? @db.VarChar(500)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  @@index([studentId, status])
 }
 model StudentSkill {
   id String @id @default(uuid()) @db.VarChar(36)
@@ -244,6 +264,7 @@ model Job {
   title String @db.VarChar(191)
   description String @db.LongText
   jobType String @db.VarChar(40)
+  openings Int @default(0)
   salaryMin Decimal? @db.Decimal(12,2)
   salaryMax Decimal? @db.Decimal(12,2)
   salaryUnit String @default("LPA") @db.VarChar(30)
@@ -297,6 +318,13 @@ model Application {
   status ApplicationStatus @default(APPLIED)
   coverLetter String? @db.Text
   resumeFileId String @db.VarChar(36)
+  offerLetterFileId String? @db.VarChar(36)
+  offerLetterName String? @db.VarChar(255)
+  offerLetterMime String? @db.VarChar(120)
+  offerUploadedAt DateTime?
+  offerStatus OfferStatus?
+  offerRespondedAt DateTime?
+  offerResponseNote String? @db.VarChar(500)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   selectedAt DateTime?

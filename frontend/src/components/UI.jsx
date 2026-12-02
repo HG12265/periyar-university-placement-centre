@@ -34,7 +34,8 @@ import {
   Phone,
   Globe,
   Printer,
-  Upload
+  Upload,
+  MapPin
 } from 'lucide-react';
 import { api, useAuth, roleHomes, errorText, fileUrl } from '../context/Auth.jsx';
 
@@ -1462,6 +1463,9 @@ function renderSingleStudentResume(s, escape, fmtMY) {
   const education = [...(s.education || [])].sort(
     (a, b) => (b.passingYear || 0) - (a.passingYear || 0)
   );
+  const backlogs = s.backlogs || [];
+  const activeBacklogsCount = backlogs.filter((b) => b.status === 'ACTIVE').length;
+  const clearedBacklogsCount = backlogs.filter((b) => b.status === 'CLEARED').length;
   const experiences = s.experiences || [];
   const internships = s.internships || [];
   const projects = s.projects || [];
@@ -1485,6 +1489,9 @@ function renderSingleStudentResume(s, escape, fmtMY) {
           <span class="badge">Reg. No: ${escape(s.registrationNo)}</span>
           <span class="badge">Passing-Out Year: ${escape(s.passingYear || '—')}</span>
           <span class="badge active">${escape(s.user?.status || 'ACTIVE')}</span>
+          <span class="badge" style="${activeBacklogsCount > 0 ? 'background:#fef2f2;color:#b91c1c;border-color:#fecaca;' : 'background:#ecfdf5;color:#065f46;border-color:#a7f3d0;'}">
+            ${activeBacklogsCount > 0 ? `Standing Backlogs / Arrears: ${activeBacklogsCount}` : `Active Backlogs / Arrears: 0${clearedBacklogsCount > 0 ? ` (${clearedBacklogsCount} Cleared)` : ''}`}
+          </span>
         </div>
 
         <div class="contact-grid">
@@ -1544,6 +1551,23 @@ function renderSingleStudentResume(s, escape, fmtMY) {
             </div>
           </div>
           <div class="entry-sub">${escape(e.institution)}</div>
+        </div>
+      `).join('')}
+    </div>` : ''}
+
+    ${backlogs.length > 0 ? `
+    <div class="sec">
+      <div class="sec-title">Backlogs / Arrears (${activeBacklogsCount} Active · ${clearedBacklogsCount} Cleared)</div>
+      ${backlogs.map(b => `
+        <div class="entry">
+          <div class="entry-header">
+            <div>
+              <span class="entry-title">${escape(b.subjectName)}${b.subjectCode ? ` (${escape(b.subjectCode)})` : ''}</span>
+              ${b.semester ? `<span class="entry-extra"> · ${escape(b.semester)}</span>` : ''}
+            </div>
+            <span class="entry-date" style="${b.status === 'ACTIVE' ? 'color:#b91c1c;font-weight:700;' : 'color:#065f46;font-weight:700;'}">${escape(b.status)}</span>
+          </div>
+          ${b.remarks ? `<p class="entry-desc">${escape(b.remarks)}</p>` : ''}
         </div>
       `).join('')}
     </div>` : ''}
@@ -1972,6 +1996,201 @@ export const downloadMultipleResumesPdf = downloadResumePdf;
 
 /**
  * -----------------------------------------------------------------------------
+ * CompanyProfileModal
+ * -----------------------------------------------------------------------------
+ * Reusable full corporate profile viewer across Student, Admin, and Coordinator.
+ */
+export function CompanyProfileModal({ company, onClose }) {
+  if (!company) return null;
+
+  return (
+    <Modal title="Company Details" onClose={onClose}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 18 }}>
+        <div className="job-drive-logo" style={{ width: 64, height: 64, borderRadius: 16 }}>
+          {company.logoFileId ? (
+            <img
+              src={fileUrl(company.logoFileId)}
+              alt={`${company.name} logo`}
+              crossOrigin="anonymous"
+            />
+          ) : (
+            <Building2 size={28} />
+          )}
+        </div>
+        <div>
+          <h3 style={{ margin: '0 0 4px', fontSize: 20, color: '#0f233a' }}>
+            {company.name}
+          </h3>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {company.industry && <Badge value={company.industry} />}
+            {company.user?.email && (
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                {company.user.email}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="info-grid">
+        <div className="info-pair">
+          <small>Industry</small>
+          <strong>{company.industry || 'Not specified'}</strong>
+        </div>
+        <div className="info-pair">
+          <small>Employee Size</small>
+          <strong>{company.employeeSize || 'Not specified'}</strong>
+        </div>
+        <div className="info-pair">
+          <small>Founded Year</small>
+          <strong>{company.foundedYear || 'Not specified'}</strong>
+        </div>
+      </div>
+
+      <div
+        style={{
+          marginTop: 14,
+          padding: 14,
+          borderRadius: 12,
+          background: '#f8fbfd',
+          border: '1px solid #e3ebf3'
+        }}
+      >
+        <small
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            fontWeight: 700,
+            color: '#0f233a',
+            marginBottom: 6
+          }}
+        >
+          <MapPin size={14} color="#167d8d" /> Head Office Address
+        </small>
+        <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.7, color: '#475569', whiteSpace: 'pre-wrap' }}>
+          {company.address || 'Address not provided by company.'}
+        </p>
+      </div>
+
+      <div style={{ marginTop: 14 }}>
+        <small
+          style={{
+            display: 'block',
+            fontWeight: 700,
+            color: '#0f233a',
+            marginBottom: 6
+          }}
+        >
+          About Company
+        </small>
+        <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.8, color: '#475569', whiteSpace: 'pre-wrap' }}>
+          {company.description || 'No company overview provided yet.'}
+        </p>
+      </div>
+
+      {(company.contactName ||
+        company.contactDesignation ||
+        company.contactPhone ||
+        company.contactEmail) && (
+          <div
+            style={{
+              marginTop: 16,
+              padding: 14,
+              borderRadius: 12,
+              background: '#f8fbfd',
+              border: '1px solid #e3ebf3'
+            }}
+          >
+            <small
+              style={{
+                display: 'block',
+                fontWeight: 700,
+                color: '#0f233a',
+                marginBottom: 10
+              }}
+            >
+              Company Contact Details
+            </small>
+            <div className="info-grid" style={{ margin: 0 }}>
+              <div className="info-pair">
+                <small>Contact Person</small>
+                <strong>{company.contactName || '—'}</strong>
+              </div>
+              <div className="info-pair">
+                <small>Designation</small>
+                <strong>{company.contactDesignation || '—'}</strong>
+              </div>
+              <div className="info-pair">
+                <small>Mobile Number</small>
+                <strong>{company.contactPhone || '—'}</strong>
+              </div>
+              <div className="info-pair">
+                <small>Email ID</small>
+                <strong>{company.contactEmail || '—'}</strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {(company.website || company.linkedin || company.twitter) && (
+        <div
+          style={{
+            marginTop: 18,
+            paddingTop: 14,
+            borderTop: '1px solid #e2e8f0',
+            display: 'flex',
+            gap: 10,
+            flexWrap: 'wrap'
+          }}
+        >
+          {company.website && (
+            <a
+              href={company.website.startsWith('http') ? company.website : `https://${company.website}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mini-btn"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
+            >
+              <Globe size={14} /> Official Website <ExternalLink size={12} />
+            </a>
+          )}
+          {company.linkedin && (
+            <a
+              href={company.linkedin.startsWith('http') ? company.linkedin : `https://${company.linkedin}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mini-btn"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
+            >
+              <Users size={14} /> LinkedIn <ExternalLink size={12} />
+            </a>
+          )}
+          {company.twitter && (
+            <a
+              href={company.twitter.startsWith('http') ? company.twitter : `https://${company.twitter}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mini-btn"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
+            >
+              <ExternalLink size={13} /> X / Twitter
+            </a>
+          )}
+        </div>
+      )}
+
+      <div style={{ marginTop: 20, display: 'flex', justifyContent: 'flex-end' }}>
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * -----------------------------------------------------------------------------
  * StudentResumeModal
  * -----------------------------------------------------------------------------
  * Standardized executive resume presentation used across Company, Admin,
@@ -1997,6 +2216,9 @@ export function StudentResumeModal({
   const education = [...(s.education || [])].sort(
     (a, b) => (b.passingYear || 0) - (a.passingYear || 0)
   );
+  const backlogs = s.backlogs || [];
+  const activeBacklogsCount = backlogs.filter((b) => b.status === 'ACTIVE').length;
+  const clearedBacklogsCount = backlogs.filter((b) => b.status === 'CLEARED').length;
   const experiences = s.experiences || [];
   const internships = s.internships || [];
   const projects = s.projects || [];
@@ -2066,6 +2288,18 @@ export function StudentResumeModal({
                   )}
                 </>
               )}
+              <span
+                className="resume-meta-pill"
+                style={
+                  activeBacklogsCount > 0
+                    ? { background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', fontWeight: 700 }
+                    : { background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', fontWeight: 700 }
+                }
+              >
+                {activeBacklogsCount > 0
+                  ? `Active Backlogs: ${activeBacklogsCount}`
+                  : `Backlogs: 0${clearedBacklogsCount > 0 ? ` (${clearedBacklogsCount} Cleared)` : ''}`}
+              </span>
             </div>
 
             <div className="resume-contact-row">
@@ -2201,6 +2435,32 @@ export function StudentResumeModal({
               </p>
             )}
           </section>
+
+          {/* 2.5 Backlogs / Arrears */}
+          {backlogs.length > 0 && (
+            <section>
+              <h3 className="resume-section-title">
+                <AlertCircle size={14} /> Backlogs / Arrears ({activeBacklogsCount} Active · {clearedBacklogsCount} Cleared)
+              </h3>
+              <div className="resume-entry-list">
+                {backlogs.map((b) => (
+                  <div className="resume-entry" key={b.id}>
+                    <div className="resume-entry-top">
+                      <div>
+                        <span className="resume-entry-title">
+                          {b.subjectName}
+                          {b.subjectCode ? ` (${b.subjectCode})` : ''}
+                        </span>
+                        {b.semester && <span className="resume-entry-sub"> · {b.semester}</span>}
+                      </div>
+                      <Badge value={b.status} />
+                    </div>
+                    {b.remarks && <p className="resume-entry-desc">{b.remarks}</p>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* 3. Skills */}
           {skills.length > 0 && (

@@ -5,9 +5,21 @@ import {
   UploadCloud,
   PlusCircle,
   Download,
-  AlertCircle
+  AlertCircle,
+  Building2,
+  ExternalLink
 } from 'lucide-react';
-import { api, download, useAuth, errorText } from '../context/Auth.jsx';
+import {
+  BarChart,
+  Bar,
+  CartesianGrid,
+  ResponsiveContainer,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend
+} from 'recharts';
+import { api, download, useAuth, errorText, fileUrl } from '../context/Auth.jsx';
 import {
   PageHeading,
   StatGrid,
@@ -26,7 +38,8 @@ import {
   DateFmt,
   AnnouncementAttachment,
   AnnouncementAttachmentPicker,
-  JobAttachment
+  JobAttachment,
+  CompanyProfileModal
 } from '../components/UI.jsx';
 
 /**
@@ -37,16 +50,21 @@ import {
  */
 export function CoordinatorDashboard() {
   const { data, loading, error } = useLoad('/coordinator/dashboard');
+  const [analyticsTab, setAnalyticsTab] = useState('PROGRAMME');
 
   if (loading) return <Loading />;
   if (error) return <Notice type="error" message={error} />;
 
   const s = data.stats;
+  const byDepartment = data.byDepartment || [];
+  const byProgramme = data.byProgramme || [];
+  const byYear = data.byYear || [];
 
   const statItems = [
     [s.students, 'Department Students', 'students'],
     [s.eligibleStudents, 'Students Eligible for Jobs', 'jobs'],
     [s.placed, 'Placed Students', 'reports'],
+    [s.acceptedOffers ?? 0, 'Offers Accepted', 'reports'],
     [`${s.placementPercentage}%`, 'Placement Percentage', 'reports'],
     [s.applications, 'Total Applications', 'applications'],
     [s.activeJobs, 'Active Relevant Jobs', 'jobs']
@@ -57,7 +75,7 @@ export function CoordinatorDashboard() {
       <PageHeading
         eyebrow="Department Placement Office"
         title="Coordinator Dashboard"
-        description="Monitor department students, recruitment opportunities and placement progress."
+        description="Monitor department students, recruitment opportunities, and multi-dimensional placement analytics."
       />
 
       <div className="role-welcome">
@@ -73,16 +91,116 @@ export function CoordinatorDashboard() {
 
       <StatGrid items={statItems} />
 
-      <Card title="Programme-Wise Summary">
-        <DataTable
-          rows={data.byProgramme}
-          columns={[
-            { key: 'name', label: 'Programme' },
-            { key: 'students', label: 'Total Students' },
-            { key: 'placed', label: 'Unique Placed' }
-          ]}
-        />
-      </Card>
+      <div className="filter-panel" style={{ marginBottom: 16 }}>
+        <div className="filter-pill-row">
+          {[
+            { id: 'DEPARTMENT', label: 'Department Overview', count: byDepartment.length },
+            { id: 'PROGRAMME', label: 'Programme-Wise Analytics', count: byProgramme.length },
+            { id: 'YEAR', label: 'Year-Wise Analytics', count: byYear.length }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`filter-pill ${analyticsTab === tab.id ? 'active' : ''}`}
+              onClick={() => setAnalyticsTab(tab.id)}
+            >
+              <span>{tab.label}</span>
+              <span className="pill-count">{tab.count}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {analyticsTab === 'DEPARTMENT' && (
+        <Card title={`Department-Wise Analytics — ${data.departmentName || 'Your Department'}`}>
+          <DataTable
+            rows={byDepartment}
+            columns={[
+              { key: 'name', label: 'Department' },
+              { key: 'students', label: 'Total Students' },
+              { key: 'appliedStudents', label: 'Applied Students' },
+              { key: 'placed', label: 'Unique Placed' },
+              { key: 'offers', label: 'Selected Offers' },
+              { key: 'acceptedOffers', label: 'Accepted Offers' },
+              { key: 'placementRate', label: 'Placement Rate', render: (r) => <strong>{r.placementRate ?? 0}%</strong> }
+            ]}
+          />
+        </Card>
+      )}
+
+      {analyticsTab === 'PROGRAMME' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Card title="Programme-Wise Placement Chart">
+            {byProgramme.length > 0 ? (
+              <ResponsiveContainer width="100%" height={270}>
+                <BarChart data={byProgramme} margin={{ top: 10, right: 16, bottom: 26, left: 0 }}>
+                  <CartesianGrid vertical={false} stroke="#edf0f5" />
+                  <XAxis dataKey="name" tick={{ fontSize: 10.5 }} angle={-15} textAnchor="end" height={58} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="students" name="Total Students" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="placed" name="Unique Placed" fill="#167d8d" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="acceptedOffers" name="Accepted Offers" fill="#10b981" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <Empty title="No programmes found in department" />
+            )}
+          </Card>
+          <Card title="Programme-Wise Summary">
+            <DataTable
+              rows={byProgramme}
+              columns={[
+                { key: 'name', label: 'Programme' },
+                { key: 'level', label: 'Level', render: (r) => <Badge value={r.level} /> },
+                { key: 'students', label: 'Total Students' },
+                { key: 'appliedStudents', label: 'Applied' },
+                { key: 'placed', label: 'Unique Placed' },
+                { key: 'acceptedOffers', label: 'Accepted Offers' },
+                { key: 'placementRate', label: 'Rate', render: (r) => <strong>{r.placementRate ?? 0}%</strong> }
+              ]}
+            />
+          </Card>
+        </div>
+      )}
+
+      {analyticsTab === 'YEAR' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Card title="Passing-Out Year-Wise Placement Chart">
+            {byYear.length > 0 ? (
+              <ResponsiveContainer width="100%" height={270}>
+                <BarChart data={byYear}>
+                  <CartesianGrid vertical={false} stroke="#edf0f5" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="students" name="Total Students" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="placed" name="Unique Placed" fill="#167d8d" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="acceptedOffers" name="Accepted Offers" fill="#eab64f" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <Empty title="No student batches found yet" />
+            )}
+          </Card>
+          <Card title="Passing-Out Year-Wise Summary">
+            <DataTable
+              rows={byYear}
+              columns={[
+                { key: 'year', label: 'Passing-Out Year' },
+                { key: 'students', label: 'Total Students' },
+                { key: 'appliedStudents', label: 'Applied' },
+                { key: 'placed', label: 'Unique Placed' },
+                { key: 'offers', label: 'Selected Offers' },
+                { key: 'acceptedOffers', label: 'Accepted Offers' },
+                { key: 'placementRate', label: 'Rate', render: (r) => <strong>{r.placementRate ?? 0}%</strong> }
+              ]}
+            />
+          </Card>
+        </div>
+      )}
     </>
   );
 }
@@ -462,6 +580,7 @@ export function CoordinatorUpload() {
  */
 export function CoordinatorJobs() {
   const { data, loading, error } = useLoad('/coordinator/jobs');
+  const [companyProfile, setCompanyProfile] = useState(null);
 
   return (
     <>
@@ -489,6 +608,8 @@ export function CoordinatorJobs() {
               <p>
                 {j.location} · {j.jobType}
                 <br />
+                Openings: <strong>{j.openings ?? 0}</strong>
+                <br />
                 Package: {j.salaryMin ?? '—'}–{j.salaryMax ?? '—'} {j.salaryUnit}
               </p>
               <p>
@@ -514,13 +635,30 @@ export function CoordinatorJobs() {
                 )}
               </p>
               <JobAttachment job={j} />
-              <Badge value="Approved" />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                <Badge value="Approved" />
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => setCompanyProfile(j.company)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                >
+                  <Building2 size={13} /> Company Profile
+                </button>
+              </div>
             </div>
           ))}
           {!data.length && (
             <Empty title="No approved jobs currently relevant to your department" />
           )}
         </div>
+      )}
+
+      {companyProfile && (
+        <CompanyProfileModal
+          company={companyProfile}
+          onClose={() => setCompanyProfile(null)}
+        />
       )}
     </>
   );
@@ -603,6 +741,7 @@ export function CoordinatorApplied() {
  */
 export function CoordinatorSelected() {
   const { data, loading } = useLoad('/coordinator/selected-students-report');
+  const [viewTab, setViewTab] = useState('OFFERS');
 
   const columns = [
     { key: 'registrationNo', label: 'Reg. No.' },
@@ -611,15 +750,41 @@ export function CoordinatorSelected() {
     { key: 'year', label: 'Batch' },
     { key: 'company', label: 'Company' },
     { key: 'job', label: 'Job' },
+    {
+      key: 'offerStatus',
+      label: 'Offer Response',
+      render: (r) => <Badge value={r.offerStatus || 'PENDING'} />
+    },
+    {
+      key: 'offerLetterFileId',
+      label: 'Offer Letter',
+      render: (r) =>
+        r.offerLetterFileId ? (
+          <a
+            className="mini-btn"
+            href={fileUrl(r.offerLetterFileId, true)}
+            target="_blank"
+            rel="noreferrer"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
+          >
+            <ExternalLink size={12} /> View
+          </a>
+        ) : (
+          <span className="muted" style={{ fontSize: 12 }}>—</span>
+        )
+    },
     { key: 'date', label: 'Selected' }
   ];
+
+  const byProgramme = data?.byProgramme || [];
+  const byYear = data?.byYear || [];
 
   return (
     <>
       <PageHeading
         eyebrow="Placement reporting"
-        title="Selected Students"
-        description="Department selection results, including multiple offers per student."
+        title="Selected Students & Analytics"
+        description="Department selection results, offer acceptances, and Programme-wise / Year-wise analytics."
         action={
           <ExportButton
             onClick={() =>
@@ -647,12 +812,75 @@ export function CoordinatorSelected() {
                 value: data.totalOffers,
                 label: 'Total Selected Offers',
                 icon: 'reports'
+              },
+              {
+                value: data.acceptedOffers ?? 0,
+                label: 'Offers Accepted',
+                icon: 'approvals'
               }
             ]}
           />
-          <Card>
-            <DataTable rows={data.rows} columns={columns} />
-          </Card>
+
+          <div className="filter-panel" style={{ marginBottom: 16 }}>
+            <div className="filter-pill-row">
+              {[
+                { id: 'OFFERS', label: 'Selected Students List', count: (data.rows || []).length },
+                { id: 'PROGRAMME', label: 'Programme-Wise Analytics', count: byProgramme.length },
+                { id: 'YEAR', label: 'Year-Wise Analytics', count: byYear.length }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`filter-pill ${viewTab === t.id ? 'active' : ''}`}
+                  onClick={() => setViewTab(t.id)}
+                >
+                  <span>{t.label}</span>
+                  <span className="pill-count">{t.count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {viewTab === 'OFFERS' && (
+            <Card>
+              <DataTable rows={data.rows} columns={columns} />
+            </Card>
+          )}
+
+          {viewTab === 'PROGRAMME' && (
+            <Card title="Programme-Wise Placement Breakdown">
+              <DataTable
+                rows={byProgramme}
+                columns={[
+                  { key: 'name', label: 'Programme' },
+                  { key: 'level', label: 'Level', render: (r) => <Badge value={r.level} /> },
+                  { key: 'students', label: 'Total Students' },
+                  { key: 'appliedStudents', label: 'Applied' },
+                  { key: 'placed', label: 'Unique Placed' },
+                  { key: 'offers', label: 'Selected Offers' },
+                  { key: 'acceptedOffers', label: 'Accepted Offers' },
+                  { key: 'placementRate', label: 'Placement Rate', render: (r) => <strong>{r.placementRate ?? 0}%</strong> }
+                ]}
+              />
+            </Card>
+          )}
+
+          {viewTab === 'YEAR' && (
+            <Card title="Year-Wise Placement Breakdown">
+              <DataTable
+                rows={byYear}
+                columns={[
+                  { key: 'year', label: 'Passing-Out Year' },
+                  { key: 'students', label: 'Total Students' },
+                  { key: 'appliedStudents', label: 'Applied' },
+                  { key: 'placed', label: 'Unique Placed' },
+                  { key: 'offers', label: 'Selected Offers' },
+                  { key: 'acceptedOffers', label: 'Accepted Offers' },
+                  { key: 'placementRate', label: 'Placement Rate', render: (r) => <strong>{r.placementRate ?? 0}%</strong> }
+                ]}
+              />
+            </Card>
+          )}
         </>
       )}
     </>

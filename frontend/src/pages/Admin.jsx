@@ -23,7 +23,8 @@ import {
   XAxis,
   YAxis,
   Tooltip,
-  CartesianGrid
+  CartesianGrid,
+  Legend
 } from 'recharts';
 import { api, download, errorText, fileUrl } from '../context/Auth.jsx';
 import {
@@ -46,7 +47,8 @@ import {
   AnnouncementAttachmentPicker,
   StudentResumeModal,
   downloadResumePdf,
-  JobAttachment
+  JobAttachment,
+  CompanyProfileModal
 } from '../components/UI.jsx';
 
 const yesNo = [
@@ -62,11 +64,15 @@ const yesNo = [
  */
 export function AdminDashboard() {
   const { data, loading, error } = useLoad('/admin/dashboard');
+  const [analyticsTab, setAnalyticsTab] = useState('DEPARTMENT');
 
   if (loading) return <Loading />;
   if (error) return <Notice type="error" message={error} />;
 
   const s = data.stats;
+  const byDepartment = data.byDepartment || [];
+  const byProgramme = data.byProgramme || [];
+  const byYear = data.byYear || [];
 
   const statItems = [
     {
@@ -116,7 +122,7 @@ export function AdminDashboard() {
       label: 'Selected Offers',
       icon: 'reports',
       to: '/admin/reports',
-      note: 'Detailed offers table →'
+      note: `${s.acceptedOffers ?? 0} offers accepted · Detailed reports →`
     },
     {
       value: s.applications,
@@ -152,36 +158,100 @@ export function AdminDashboard() {
       <StatGrid items={statItems} />
 
       <div className="chart-grid">
-        <Card title="Department-Wise Placements">
+        <Card
+          title="Placement Analytics (Dept / Programme / Year)"
+          action={
+            <div className="mini-actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {[
+                { id: 'DEPARTMENT', label: 'Department-Wise' },
+                { id: 'PROGRAMME', label: 'Programme-Wise' },
+                { id: 'YEAR', label: 'Year-Wise' }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`mini-btn ${analyticsTab === t.id ? 'primary' : ''}`}
+                  onClick={() => setAnalyticsTab(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          }
+        >
           <div className="dashboard-chart">
-            <ResponsiveContainer width="100%" height={250}>
-              <BarChart
-                data={data.byDepartment}
-                margin={{ top: 10, right: 15, bottom: 30, left: 0 }}
-              >
-                <CartesianGrid vertical={false} stroke="#edf0f5" />
-                <XAxis
-                  dataKey="name"
-                  tick={{ fontSize: 10 }}
-                  angle={-24}
-                  textAnchor="end"
-                  height={62}
-                />
-                <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-                <Tooltip />
-                <Bar
-                  dataKey="placed"
-                  name="Placed Students"
-                  fill="#167d8d"
-                  radius={[5, 5, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+            {analyticsTab === 'DEPARTMENT' && (
+              <ResponsiveContainer width="100%" height={270}>
+                <BarChart
+                  data={byDepartment}
+                  margin={{ top: 10, right: 15, bottom: 30, left: 0 }}
+                >
+                  <CartesianGrid vertical={false} stroke="#edf0f5" />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 10 }}
+                    angle={-22}
+                    textAnchor="end"
+                    height={62}
+                  />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="students" name="Total Students" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="placed" name="Placed Students" fill="#167d8d" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="acceptedOffers" name="Accepted Offers" fill="#10b981" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+            {analyticsTab === 'PROGRAMME' && (
+              <ResponsiveContainer width="100%" height={270}>
+                <BarChart
+                  data={byProgramme.slice(0, 12)}
+                  margin={{ top: 10, right: 15, bottom: 36, left: 0 }}
+                >
+                  <CartesianGrid vertical={false} stroke="#edf0f5" />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 9.5 }}
+                    angle={-24}
+                    textAnchor="end"
+                    height={70}
+                  />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="students" name="Total Students" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="placed" name="Placed Students" fill="#0284c7" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="acceptedOffers" name="Accepted Offers" fill="#10b981" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+            {analyticsTab === 'YEAR' && (
+              byYear.length > 0 ? (
+                <ResponsiveContainer width="100%" height={270}>
+                  <BarChart
+                    data={byYear}
+                    margin={{ top: 10, right: 15, bottom: 10, left: 0 }}
+                  >
+                    <CartesianGrid vertical={false} stroke="#edf0f5" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                    <Tooltip />
+                    <Legend />
+                    <Bar dataKey="students" name="Total Students" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="placed" name="Placed Students" fill="#167d8d" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="acceptedOffers" name="Accepted Offers" fill="#eab64f" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <Empty title="No student batch data available yet" />
+              )
+            )}
           </div>
         </Card>
 
         <Card title="Monthly Selected Offers">
-          <ResponsiveContainer width="100%" height={250}>
+          <ResponsiveContainer width="100%" height={270}>
             <BarChart data={data.monthly}>
               <CartesianGrid vertical={false} stroke="#edf0f5" />
               <XAxis dataKey="month" tick={{ fontSize: 10 }} />
@@ -590,6 +660,7 @@ export function Companies() {
   const initialTab = searchParams.get('tab') || 'ALL';
   const { data, loading, reload } = useLoad('/admin/companies');
   const [modal, setModal] = useState(null);
+  const [profileCompany, setProfileCompany] = useState(null);
   const { execute, message, error } = useAction();
 
   // Filters State
@@ -688,6 +759,9 @@ export function Companies() {
       label: 'Actions',
       render: (r) => (
         <div className="mini-actions">
+          <button className="mini-btn" onClick={() => setProfileCompany(r)}>
+            View Profile
+          </button>
           <button className="mini-btn" onClick={() => setModal(r)}>
             Manage
           </button>
@@ -894,6 +968,12 @@ export function Companies() {
             </div>
           )}
         </Modal>
+      )}
+      {profileCompany && (
+        <CompanyProfileModal
+          company={profileCompany}
+          onClose={() => setProfileCompany(null)}
+        />
       )}
     </>
   );
@@ -1228,6 +1308,7 @@ export function JobApprovals() {
   const initialTab = searchParams.get('tab') || 'ALL';
   const { data, loading, reload } = useLoad('/admin/jobs');
   const [job, setJob] = useState(null);
+  const [companyProfile, setCompanyProfile] = useState(null);
   const [reason, setReason] = useState('');
   const { execute, error, message, busy } = useAction();
 
@@ -1305,6 +1386,9 @@ export function JobApprovals() {
       render: (r) => (
         <div>
           <strong style={{ display: 'block', color: '#102438' }}>{r.title}</strong>
+          <small className="muted" style={{ fontSize: 11.5 }}>
+            Openings: <strong>{r.openings ?? 0}</strong> · {r.jobType}
+          </small>
           {r.attachmentFileId && (
             <div style={{ marginTop: 4 }}>
               <JobAttachment job={r} compact={true} />
@@ -1313,7 +1397,23 @@ export function JobApprovals() {
         </div>
       )
     },
-    { key: 'companyName', label: 'Company' },
+    {
+      key: 'companyName',
+      label: 'Company',
+      render: (r) => (
+        <div>
+          <strong style={{ display: 'block', color: '#0f233a' }}>{r.companyName}</strong>
+          <button
+            type="button"
+            className="mini-btn"
+            style={{ marginTop: 4, fontSize: 11, padding: '2px 8px' }}
+            onClick={() => setCompanyProfile(r.company)}
+          >
+            View Company Profile
+          </button>
+        </div>
+      )
+    },
     {
       key: 'deadlineText',
       label: 'Deadline',
@@ -1531,7 +1631,20 @@ export function JobApprovals() {
       )}
 
       {job && (
-        <Modal title={job.title} onClose={() => setJob(null)}>
+        <Modal
+          title={job.title}
+          onClose={() => setJob(null)}
+          extra={
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => setCompanyProfile(job.company)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              <Building2 size={13} /> Company Profile
+            </button>
+          }
+        >
           <p className="muted">
             {job.company.name} · {job.location} · {job.jobType} · {job.workMode}
           </p>
@@ -1547,6 +1660,10 @@ export function JobApprovals() {
               <strong>
                 {job.salaryMin ?? '—'}–{job.salaryMax ?? '—'} {job.salaryUnit}
               </strong>
+            </div>
+            <div className="info-pair">
+              <small>Number of Openings</small>
+              <strong>{job.openings ?? 0}</strong>
             </div>
             <div className="info-pair">
               <small>Deadline</small>
@@ -1633,6 +1750,12 @@ export function JobApprovals() {
           </div>
         </Modal>
       )}
+      {companyProfile && (
+        <CompanyProfileModal
+          company={companyProfile}
+          onClose={() => setCompanyProfile(null)}
+        />
+      )}
     </>
   );
 }
@@ -1647,6 +1770,10 @@ export function AdminReports() {
   const [searchParams] = useSearchParams();
   const initialTab = searchParams.get('tab') || 'ALL';
   const { data, loading } = useLoad('/admin/reports');
+  const [analyticsTab, setAnalyticsTab] = useState(
+    searchParams.get('tab') ? 'DRILLDOWN' : 'DEPARTMENT'
+  );
+  const [progLevelFilter, setProgLevelFilter] = useState('ALL');
   const [department, setDepartment] = useState(null);
   const [programme, setProgramme] = useState(null);
   const [year, setYear] = useState(null);
@@ -1658,7 +1785,10 @@ export function AdminReports() {
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam) setDeptTab(tabParam);
+    if (tabParam) {
+      setDeptTab(tabParam);
+      setAnalyticsTab('DRILLDOWN');
+    }
   }, [searchParams]);
 
   // Programme Search Filter
@@ -1774,18 +1904,29 @@ export function AdminReports() {
     { key: 'company', label: 'Company' },
     { key: 'job', label: 'Job Title' },
     {
+      key: 'offerStatus',
+      label: 'Offer Status',
+      render: (r) => <Badge value={r.offerStatus || 'PENDING'} />
+    },
+    {
       key: 'date',
       label: 'Selected At',
       render: (r) => (r.date ? <DateFmt value={r.date} /> : '—')
     }
   ];
 
+  const byDepartment = data?.byDepartment || departments || [];
+  const byProgramme = (data?.byProgramme || []).filter(
+    (pr) => progLevelFilter === 'ALL' || pr.level === progLevelFilter
+  );
+  const byYear = data?.byYear || [];
+
   return (
     <>
       <PageHeading
         eyebrow="Placement intelligence"
-        title="Department-Wise Placement Reports"
-        description="Drill down from department to programme and graduating batch. Count unique students separately from offers."
+        title="Placement Analytics & Reports"
+        description="Department-wise, Programme-wise, and Year-wise placement analytics with interactive drill-down and Excel export."
         action={
           <ExportButton
             onClick={() =>
@@ -1798,74 +1939,26 @@ export function AdminReports() {
         }
       />
 
-      <div
-        className="filters-bar"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 8,
-          padding: '10px 14px',
-          background: '#f8fafc',
-          borderRadius: 10,
-          border: '1px solid #e2e8f0',
-          marginBottom: 18
-        }}
-      >
-        <span
-          style={{
-            fontSize: 12,
-            fontWeight: 700,
-            color: '#64748b',
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em'
-          }}
-        >
-          Scope:
-        </span>
-        <button
-          className={`mini-btn ${!department ? 'primary' : ''}`}
-          onClick={() => {
-            setDepartment(null);
-            setProgramme(null);
-            setYear(null);
-            setProgSearch('');
-          }}
-        >
-          All Departments
-        </button>
-        {department && (
-          <>
-            <span style={{ color: '#94a3b8' }}>›</span>
+      {/* Top Analytics Dimension Switcher */}
+      <div className="filter-panel" style={{ marginBottom: 18 }}>
+        <div className="filter-pill-row">
+          {[
+            { id: 'DEPARTMENT', label: 'Department-Wise Analytics', count: byDepartment.length },
+            { id: 'PROGRAMME', label: 'Programme-Wise Analytics', count: (data?.byProgramme || []).length },
+            { id: 'YEAR', label: 'Year-Wise Analytics', count: byYear.length },
+            { id: 'DRILLDOWN', label: 'Interactive Drill-Down & Offers', count: detail?.selectedOffers ?? 0 }
+          ].map((tab) => (
             <button
-              className={`mini-btn ${department && !programme ? 'primary' : ''}`}
-              onClick={() => {
-                setProgramme(null);
-                setYear(null);
-                setProgSearch('');
-              }}
+              key={tab.id}
+              type="button"
+              className={`filter-pill ${analyticsTab === tab.id ? 'active' : ''}`}
+              onClick={() => setAnalyticsTab(tab.id)}
             >
-              {department.name}
+              <span>{tab.label}</span>
+              <span className="pill-count">{tab.count}</span>
             </button>
-          </>
-        )}
-        {programme && (
-          <>
-            <span style={{ color: '#94a3b8' }}>›</span>
-            <button
-              className={`mini-btn ${programme && !year ? 'primary' : ''}`}
-              onClick={() => setYear(null)}
-            >
-              {programme.name}
-            </button>
-          </>
-        )}
-        {year && (
-          <>
-            <span style={{ color: '#94a3b8' }}>›</span>
-            <Badge value={`Passing-Out Year: ${year}`} />
-          </>
-        )}
+          ))}
+        </div>
       </div>
 
       {loading || detailLoading ? (
@@ -1883,9 +1976,229 @@ export function AdminReports() {
                 value: detail?.selectedOffers,
                 label: 'Total Selected Offers',
                 icon: 'reports'
+              },
+              {
+                value: detail?.acceptedOffers ?? 0,
+                label: 'Offers Accepted',
+                icon: 'approvals'
               }
             ]}
           />
+
+          {analyticsTab === 'DEPARTMENT' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 18 }}>
+              <Card title="Department-Wise Placement Analytics">
+                {byDepartment.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={byDepartment} margin={{ top: 10, right: 16, bottom: 32, left: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#edf0f5" />
+                      <XAxis dataKey="name" tick={{ fontSize: 10.5 }} angle={-20} textAnchor="end" height={66} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Legend />
+                      <Bar dataKey="students" name="Total Students" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="appliedStudents" name="Applied Students" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="placed" name="Unique Placed" fill="#167d8d" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="acceptedOffers" name="Accepted Offers" fill="#10b981" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <Empty title="No department analytics available" />
+                )}
+              </Card>
+              <Card title="Department-Wise Performance Table">
+                <DataTable
+                  rows={byDepartment}
+                  columns={[
+                    { key: 'name', label: 'Department' },
+                    { key: 'students', label: 'Total Students' },
+                    { key: 'appliedStudents', label: 'Applied Students' },
+                    { key: 'placed', label: 'Unique Placed' },
+                    { key: 'offers', label: 'Selected Offers' },
+                    { key: 'acceptedOffers', label: 'Accepted Offers' },
+                    {
+                      key: 'placementRate',
+                      label: 'Placement Rate',
+                      render: (r) => <strong>{r.placementRate ?? 0}%</strong>
+                    }
+                  ]}
+                />
+              </Card>
+            </div>
+          )}
+
+          {analyticsTab === 'PROGRAMME' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 18 }}>
+              <Card
+                title="Programme-Wise Placement Analytics"
+                action={
+                  <div className="mini-actions" style={{ display: 'flex', gap: 6 }}>
+                    {['ALL', 'UG', 'PG'].map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        className={`mini-btn ${progLevelFilter === lvl ? 'primary' : ''}`}
+                        onClick={() => setProgLevelFilter(lvl)}
+                      >
+                        {lvl === 'ALL' ? 'All Degrees' : `${lvl} Only`}
+                      </button>
+                    ))}
+                  </div>
+                }
+              >
+                {byProgramme.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={310}>
+                    <BarChart data={byProgramme} margin={{ top: 10, right: 16, bottom: 42, left: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#edf0f5" />
+                      <XAxis dataKey="name" tick={{ fontSize: 9.5 }} angle={-22} textAnchor="end" height={80} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Legend />
+                      <Bar dataKey="students" name="Total Students" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="placed" name="Unique Placed" fill="#0284c7" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="acceptedOffers" name="Accepted Offers" fill="#10b981" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <Empty title="No programme analytics available" />
+                )}
+              </Card>
+              <Card title="Programme-Wise Performance Table">
+                <DataTable
+                  rows={byProgramme}
+                  columns={[
+                    { key: 'name', label: 'Programme' },
+                    { key: 'departmentName', label: 'Department' },
+                    { key: 'level', label: 'Level', render: (r) => <Badge value={r.level} /> },
+                    { key: 'students', label: 'Total Students' },
+                    { key: 'appliedStudents', label: 'Applied' },
+                    { key: 'placed', label: 'Placed' },
+                    { key: 'offers', label: 'Offers' },
+                    { key: 'acceptedOffers', label: 'Accepted' },
+                    {
+                      key: 'placementRate',
+                      label: 'Placement Rate',
+                      render: (r) => <strong>{r.placementRate ?? 0}%</strong>
+                    }
+                  ]}
+                />
+              </Card>
+            </div>
+          )}
+
+          {analyticsTab === 'YEAR' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 18 }}>
+              <Card title="Passing-Out Year-Wise Placement Analytics">
+                {byYear.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={290}>
+                    <BarChart data={byYear}>
+                      <CartesianGrid vertical={false} stroke="#edf0f5" />
+                      <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Legend />
+                      <Bar dataKey="students" name="Total Students" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="appliedStudents" name="Applied Students" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="placed" name="Unique Placed" fill="#167d8d" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="acceptedOffers" name="Accepted Offers" fill="#eab64f" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <Empty title="No batch year data available" />
+                )}
+              </Card>
+              <Card title="Year-Wise Batch Performance Table">
+                <DataTable
+                  rows={byYear}
+                  columns={[
+                    { key: 'year', label: 'Passing-Out Year' },
+                    { key: 'students', label: 'Total Students' },
+                    { key: 'appliedStudents', label: 'Applied Students' },
+                    { key: 'placed', label: 'Unique Placed' },
+                    { key: 'offers', label: 'Selected Offers' },
+                    { key: 'acceptedOffers', label: 'Accepted Offers' },
+                    {
+                      key: 'placementRate',
+                      label: 'Placement Rate',
+                      render: (r) => <strong>{r.placementRate ?? 0}%</strong>
+                    }
+                  ]}
+                />
+              </Card>
+            </div>
+          )}
+
+          {analyticsTab === 'DRILLDOWN' && (
+            <>
+              <div
+                className="filters-bar"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  padding: '10px 14px',
+                  background: '#f8fafc',
+                  borderRadius: 10,
+                  border: '1px solid #e2e8f0',
+                  marginBottom: 18
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: '#64748b',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.05em'
+                  }}
+                >
+                  Scope:
+                </span>
+                <button
+                  className={`mini-btn ${!department ? 'primary' : ''}`}
+                  onClick={() => {
+                    setDepartment(null);
+                    setProgramme(null);
+                    setYear(null);
+                    setProgSearch('');
+                  }}
+                >
+                  All Departments
+                </button>
+                {department && (
+                  <>
+                    <span style={{ color: '#94a3b8' }}>›</span>
+                    <button
+                      className={`mini-btn ${department && !programme ? 'primary' : ''}`}
+                      onClick={() => {
+                        setProgramme(null);
+                        setYear(null);
+                        setProgSearch('');
+                      }}
+                    >
+                      {department.name}
+                    </button>
+                  </>
+                )}
+                {programme && (
+                  <>
+                    <span style={{ color: '#94a3b8' }}>›</span>
+                    <button
+                      className={`mini-btn ${programme && !year ? 'primary' : ''}`}
+                      onClick={() => setYear(null)}
+                    >
+                      {programme.name}
+                    </button>
+                  </>
+                )}
+                {year && (
+                  <>
+                    <span style={{ color: '#94a3b8' }}>›</span>
+                    <Badge value={`Passing-Out Year: ${year}`} />
+                  </>
+                )}
+              </div>
 
           {!department ? (
             <>
@@ -2146,6 +2459,8 @@ export function AdminReports() {
               <DataTable rows={filteredOffers} columns={detailColumns} />
             )}
           </Card>
+          </>
+          )}
         </>
       )}
     </>
@@ -2837,6 +3152,12 @@ export function AdminStudents() {
         (s.projects?.length || 0) > 0
     ).length,
     APPLIED: studentsList.filter((s) => (s._count?.applications || 0) > 0).length,
+    ZERO_BACKLOGS: studentsList.filter(
+      (s) => (s.backlogs || []).filter((b) => b.status === 'ACTIVE').length === 0
+    ).length,
+    WITH_BACKLOGS: studentsList.filter(
+      (s) => (s.backlogs || []).filter((b) => b.status === 'ACTIVE').length > 0
+    ).length,
     DISABLED: studentsList.filter((s) => s.user?.status === 'DISABLED').length
   };
 
@@ -2872,6 +3193,16 @@ export function AdminStudents() {
       )
         return false;
       if (statusTab === 'APPLIED' && (s._count?.applications || 0) === 0) return false;
+      if (
+        statusTab === 'ZERO_BACKLOGS' &&
+        (s.backlogs || []).filter((b) => b.status === 'ACTIVE').length > 0
+      )
+        return false;
+      if (
+        statusTab === 'WITH_BACKLOGS' &&
+        (s.backlogs || []).filter((b) => b.status === 'ACTIVE').length === 0
+      )
+        return false;
       if (statusTab === 'DISABLED' && s.user?.status !== 'DISABLED') return false;
 
       // Dropdown filters
@@ -3060,6 +3391,28 @@ export function AdminStudents() {
       )
     },
     {
+      key: 'backlogs',
+      label: 'Backlogs',
+      render: (r) => {
+        const active = (r.backlogs || []).filter((b) => b.status === 'ACTIVE').length;
+        return (
+          <span
+            style={{
+              fontSize: 11.5,
+              padding: '2px 8px',
+              borderRadius: 999,
+              fontWeight: 700,
+              background: active > 0 ? '#fef2f2' : '#ecfdf5',
+              color: active > 0 ? '#b91c1c' : '#065f46',
+              border: `1px solid ${active > 0 ? '#fecaca' : '#a7f3d0'}`
+            }}
+          >
+            {active > 0 ? `${active} Active` : '0 (Clear)'}
+          </span>
+        );
+      }
+    },
+    {
       key: 'status',
       label: 'Status',
       render: (r) => <Badge value={r.user?.status || 'ACTIVE'} />
@@ -3138,6 +3491,8 @@ export function AdminStudents() {
             { id: 'WITH_RESUME', label: 'Uploaded Resume' },
             { id: 'WITH_PORTFOLIO', label: 'Complete Portfolio' },
             { id: 'APPLIED', label: 'Applied for Jobs' },
+            { id: 'ZERO_BACKLOGS', label: 'Zero Backlogs' },
+            { id: 'WITH_BACKLOGS', label: 'Has Active Backlogs' },
             { id: 'DISABLED', label: 'Disabled' }
           ].map((t) => (
             <button

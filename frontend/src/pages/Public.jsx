@@ -247,6 +247,11 @@ function RecruitmentTicker() {
             <span className="ticker-company">🔥 {j.company?.name || 'Recruiter'}</span>
             <span className="ticker-role">{j.title}</span>
             <span className="ticker-meta-pill">{j.jobType || 'Full Time'}</span>
+            {j.openings > 0 && (
+              <span className="ticker-meta-pill" style={{ color: '#bae6fd' }}>
+                {j.openings} Openings
+              </span>
+            )}
             {salary && <span className="ticker-salary">💰 {salary}</span>}
             {deadline && (
               <span className="ticker-deadline">

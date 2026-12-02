@@ -21,7 +21,8 @@ import {
   ResponsiveContainer,
   XAxis,
   YAxis,
-  Tooltip
+  Tooltip,
+  Legend
 } from 'recharts';
 import {
   BriefcaseBusiness,
@@ -51,7 +52,9 @@ import {
   Filter,
   Printer,
   AlertCircle,
-  Check
+  Check,
+  Upload,
+  Trash2
 } from 'lucide-react';
 import { api, download, fileUrl, errorText } from '../context/Auth.jsx';
 import {
@@ -441,6 +444,7 @@ export function CompanyProfile() {
 const jobFields = [
   { name: 'title', label: 'Job Title', required: true },
   { name: 'jobType', label: 'Job Type', type: 'select', options: ['Full Time', 'Internship'], required: true },
+  { name: 'openings', label: 'Number of Openings (0 = Not specified)', type: 'number', min: 0 },
   { name: 'description', label: 'Detailed Job Description', type: 'textarea', wide: true, required: true },
   { name: 'salaryMin', label: 'Minimum Salary', type: 'number', step: '0.01' },
   { name: 'salaryMax', label: 'Maximum Salary', type: 'number', step: '0.01' },
@@ -481,13 +485,15 @@ function JobForm({ job, onClose, departments = [] }) {
   const initial = job
     ? {
       ...job,
+      openings: job.openings ?? 0,
       deadline: job.deadline.slice(0, 10),
       skillsText: Array.isArray(job.skills) ? job.skills.join(', ') : ''
     }
     : {
       jobType: 'Full Time',
       workMode: 'On-site',
-      salaryUnit: 'LPA'
+      salaryUnit: 'LPA',
+      openings: 0
     };
 
   // Standard graduating batch options
@@ -1630,9 +1636,14 @@ export function CompanyJobs() {
                 key: 'jobType',
                 label: 'Type & Mode',
                 render: (r) => (
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>
-                    {r.jobType} · {r.workMode || 'On-site'}
-                  </span>
+                  <div>
+                    <span style={{ fontSize: 13, fontWeight: 600, display: 'block' }}>
+                      {r.jobType} · {r.workMode || 'On-site'}
+                    </span>
+                    <small className="muted" style={{ fontSize: 11.5 }}>
+                      Openings: <strong>{r.openings ?? 0}</strong>
+                    </small>
+                  </div>
                 )
               },
               {
@@ -1797,6 +1808,8 @@ export function CompanyApplicants() {
 
   const [selectedJob, setSelectedJob] = useState(() => (initialStatus ? 'ALL' : null));
   const [selected, setSelected] = useState(null);
+  const [offerUploading, setOfferUploading] = useState(false);
+  const [offerErr, setOfferErr] = useState('');
   const { execute, message, error, busy } = useAction();
 
   // View 1 Filters (Posted Jobs Cards)
@@ -1834,6 +1847,56 @@ export function CompanyApplicants() {
       setSelected(null);
       reloadApps();
       reloadJobs();
+    }
+  }
+
+  async function handleOfferUpload(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selected) return;
+
+    setOfferErr('');
+    setOfferUploading(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const { data: uploaded } = await api.post('/files/upload/offer_letter', form, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+
+      const { data: updatedApp } = await api.post(
+        `/company/applications/${selected.id}/offer-letter`,
+        { offerLetterFileId: uploaded.id }
+      );
+
+      setSelected((prev) => (prev ? { ...prev, ...updatedApp } : prev));
+      reloadApps();
+    } catch (ex) {
+      setOfferErr(errorText(ex));
+    } finally {
+      setOfferUploading(false);
+    }
+  }
+
+  async function handleRemoveOffer() {
+    if (!selected || !confirm('Remove uploaded offer letter for this candidate?')) return;
+    setOfferErr('');
+    const r = await execute(() =>
+      api.delete(`/company/applications/${selected.id}/offer-letter`)
+    );
+    if (r) {
+      setSelected((prev) =>
+        prev
+          ? {
+              ...prev,
+              offerLetterFileId: null,
+              offerLetterName: null,
+              offerLetterMime: null,
+              offerUploadedAt: null
+            }
+          : prev
+      );
+      reloadApps();
     }
   }
 
@@ -2155,7 +2218,7 @@ export function CompanyApplicants() {
                         <div className="applicant-job-meta-item">
                           <BriefcaseBusiness size={14} />
                           <span>
-                            {job.jobType} · {job.workMode || 'On-site'}
+                            {job.jobType} · {job.workMode || 'On-site'} · Openings: <strong>{job.openings ?? 0}</strong>
                           </span>
                         </div>
                         <div className="applicant-job-meta-item">
@@ -2266,6 +2329,8 @@ export function CompanyApplicants() {
                   ) : (
                     <>
                       <span>{currentJob?.jobType}</span>
+                      <span>·</span>
+                      <span>Openings: {currentJob?.openings ?? 0}</span>
                       <span>·</span>
                       <span>{currentJob?.location}</span>
                       <span>·</span>
@@ -2475,8 +2540,82 @@ export function CompanyApplicants() {
                   { key: 'registrationNo', label: 'Reg. No.' },
                   { key: 'name', label: 'Candidate' },
                   { key: 'programme', label: 'Programme' },
+                  {
+                    key: 'backlogs',
+                    label: 'Backlogs',
+                    render: (r) => {
+                      const active = (r.student?.backlogs || []).filter((b) => b.status === 'ACTIVE').length;
+                      return (
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: active > 0 ? '#fef2f2' : '#ecfdf5',
+                            color: active > 0 ? '#b91c1c' : '#065f46',
+                            border: `1px solid ${active > 0 ? '#fecaca' : '#a7f3d0'}`
+                          }}
+                        >
+                          {active > 0 ? `${active} Active` : '0 (Clear)'}
+                        </span>
+                      );
+                    }
+                  },
                   { key: 'jobTitle', label: 'Job Applied' },
-                  { key: 'status', label: 'Status', render: (r) => <Badge value={r.status} /> },
+                  {
+                    key: 'status',
+                    label: 'Status & Offer',
+                    render: (r) => (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <Badge value={r.status} />
+                        {r.status === 'SELECTED' && (
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              padding: '2px 7px',
+                              borderRadius: 6,
+                              width: 'fit-content',
+                              background:
+                                r.offerStatus === 'ACCEPTED'
+                                  ? '#ecfdf5'
+                                  : r.offerStatus === 'DECLINED'
+                                    ? '#fef2f2'
+                                    : r.offerLetterFileId
+                                      ? '#eff6ff'
+                                      : '#fffbeb',
+                              color:
+                                r.offerStatus === 'ACCEPTED'
+                                  ? '#065f46'
+                                  : r.offerStatus === 'DECLINED'
+                                    ? '#b91c1c'
+                                    : r.offerLetterFileId
+                                      ? '#1d4ed8'
+                                      : '#b45309',
+                              border: `1px solid ${
+                                r.offerStatus === 'ACCEPTED'
+                                  ? '#a7f3d0'
+                                  : r.offerStatus === 'DECLINED'
+                                    ? '#fecaca'
+                                    : r.offerLetterFileId
+                                      ? '#bfdbfe'
+                                      : '#fde68a'
+                              }`
+                            }}
+                          >
+                            {r.offerStatus === 'ACCEPTED'
+                              ? '✓ Offer Accepted'
+                              : r.offerStatus === 'DECLINED'
+                                ? '✕ Offer Declined'
+                                : r.offerLetterFileId
+                                  ? '📄 Offer Sent'
+                                  : 'Upload Offer Letter'}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  },
                   {
                     key: 'id',
                     label: 'Candidate',
@@ -2506,6 +2645,9 @@ export function CompanyApplicants() {
         const education = [...(s.education || [])].sort(
           (a, b) => (b.passingYear || 0) - (a.passingYear || 0)
         );
+        const backlogs = s.backlogs || [];
+        const activeBacklogsCount = backlogs.filter((b) => b.status === 'ACTIVE').length;
+        const clearedBacklogsCount = backlogs.filter((b) => b.status === 'CLEARED').length;
         const experiences = s.experiences || [];
         const internships = s.internships || [];
         const projects = s.projects || [];
@@ -2552,6 +2694,18 @@ export function CompanyApplicants() {
                     </span>
                     <span className="resume-meta-pill">Passing-Out Year: {s.passingYear}</span>
                     <Badge value={selected.status} />
+                    <span
+                      className="resume-meta-pill"
+                      style={
+                        activeBacklogsCount > 0
+                          ? { background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', fontWeight: 700 }
+                          : { background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', fontWeight: 700 }
+                      }
+                    >
+                      {activeBacklogsCount > 0
+                        ? `Active Backlogs: ${activeBacklogsCount}`
+                        : `Backlogs: 0${clearedBacklogsCount > 0 ? ` (${clearedBacklogsCount} Cleared)` : ''}`}
+                    </span>
                   </div>
 
                   <div className="resume-contact-row">
@@ -2672,6 +2826,32 @@ export function CompanyApplicants() {
                     </p>
                   )}
                 </section>
+
+                {/* 2.5 Backlogs / Arrears */}
+                {backlogs.length > 0 && (
+                  <section>
+                    <h3 className="resume-section-title">
+                      <AlertCircle size={14} /> Backlogs / Arrears ({activeBacklogsCount} Active · {clearedBacklogsCount} Cleared)
+                    </h3>
+                    <div className="resume-entry-list">
+                      {backlogs.map((b) => (
+                        <div className="resume-entry" key={b.id}>
+                          <div className="resume-entry-top">
+                            <div>
+                              <span className="resume-entry-title">
+                                {b.subjectName}
+                                {b.subjectCode ? ` (${b.subjectCode})` : ''}
+                              </span>
+                              {b.semester && <span className="resume-entry-sub"> · {b.semester}</span>}
+                            </div>
+                            <Badge value={b.status} />
+                          </div>
+                          {b.remarks && <p className="resume-entry-desc">{b.remarks}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
 
                 {/* 3. Skills */}
                 {skills.length > 0 && (
@@ -2922,10 +3102,189 @@ export function CompanyApplicants() {
               </div>
 
               {selected.status === 'SELECTED' && (
-                <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                  Confirmed selections are final. Contact the placement administrator for any
-                  exceptional corrections.
-                </p>
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    background: '#f8fafc',
+                    border: '1px solid #cbd5e1',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap'
+                    }}
+                  >
+                    <div>
+                      <strong style={{ fontSize: 13.5, color: '#0f233a', display: 'block' }}>
+                        Offer Letter & Student Offer Response
+                      </strong>
+                      <small className="muted" style={{ fontSize: 12 }}>
+                        Students can click Accept Offer once you upload the official Offer Letter (PDF / Image).
+                      </small>
+                    </div>
+                    <Badge
+                      value={
+                        selected.offerStatus === 'ACCEPTED'
+                          ? 'OFFER ACCEPTED'
+                          : selected.offerStatus === 'DECLINED'
+                            ? 'OFFER DECLINED'
+                            : selected.offerLetterFileId
+                              ? 'OFFER SENT (PENDING ACCEPTANCE)'
+                              : 'OFFER LETTER NOT UPLOADED'
+                      }
+                    />
+                  </div>
+
+                  {selected.offerResponseNote && (
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        color: '#334155'
+                      }}
+                    >
+                      <strong>Candidate Response Note:</strong> {selected.offerResponseNote}
+                      {selected.offerRespondedAt && (
+                        <span className="muted" style={{ marginLeft: 8 }}>
+                          (<DateFmt value={selected.offerRespondedAt} />)
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {selected.offerLetterFileId ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <FileText size={18} color="#0e7490" />
+                        <div>
+                          <strong style={{ fontSize: 13, color: '#0f233a', display: 'block' }}>
+                            {selected.offerLetterName || 'Offer Letter'}
+                          </strong>
+                          {selected.offerUploadedAt && (
+                            <small className="muted">
+                              Uploaded on <DateFmt value={selected.offerUploadedAt} />
+                            </small>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mini-actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <a
+                          className="mini-btn"
+                          href={fileUrl(selected.offerLetterFileId, true)}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
+                        >
+                          <ExternalLink size={12} /> Preview
+                        </a>
+                        <a
+                          className="mini-btn"
+                          href={fileUrl(selected.offerLetterFileId)}
+                          download
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
+                        >
+                          <Download size={12} /> Download
+                        </a>
+                        {selected.offerStatus !== 'ACCEPTED' && (
+                          <>
+                            <label
+                              className="mini-btn primary"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                cursor: offerUploading ? 'wait' : 'pointer'
+                              }}
+                            >
+                              <input
+                                type="file"
+                                accept=".pdf,.png,.jpg,.jpeg,.webp,image/*,application/pdf"
+                                onChange={handleOfferUpload}
+                                disabled={offerUploading}
+                                style={{ display: 'none' }}
+                              />
+                              <Upload size={12} /> {offerUploading ? 'Uploading...' : 'Replace'}
+                            </label>
+                            <button
+                              type="button"
+                              className="mini-btn danger"
+                              disabled={busy || offerUploading}
+                              onClick={handleRemoveOffer}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                            >
+                              <Trash2 size={12} /> Remove
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        border: '2px dashed #94a3b8',
+                        background: offerUploading ? '#f1f5f9' : '#ffffff',
+                        cursor: offerUploading ? 'wait' : 'pointer',
+                        color: '#0e7490',
+                        fontWeight: 600,
+                        fontSize: 13
+                      }}
+                    >
+                      <input
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg,.webp,image/*,application/pdf"
+                        onChange={handleOfferUpload}
+                        disabled={offerUploading}
+                        style={{ display: 'none' }}
+                      />
+                      <UploadCloud size={17} />
+                      <span>
+                        {offerUploading
+                          ? 'Uploading official offer letter...'
+                          : 'Upload Official Offer Letter (PDF / JPG / PNG / WebP, max 10 MB)'}
+                      </span>
+                    </label>
+                  )}
+
+                  {offerErr && (
+                    <div style={{ color: '#b91c1c', fontSize: 12, fontWeight: 600 }}>{offerErr}</div>
+                  )}
+
+                  <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                    Confirmed selections are final. Contact the placement administrator for any
+                    exceptional corrections.
+                  </p>
+                </div>
               )}
             </div>
           </Modal>
@@ -2944,6 +3303,7 @@ export function CompanyApplicants() {
 export function CompanyReport() {
   const { data, loading, error } = useLoad('/company/report');
 
+  const [analyticsView, setAnalyticsView] = useState('DRIVES');
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('ALL');
   const [activityFilter, setActivityFilter] = useState('ALL');
@@ -2951,11 +3311,15 @@ export function CompanyReport() {
   const [sortBy, setSortBy] = useState('apps_desc');
 
   const rows = data?.rows || [];
+  const byDepartment = data?.byDepartment || [];
+  const byProgramme = data?.byProgramme || [];
+  const byYear = data?.byYear || [];
 
   const totalDrives = rows.length;
   const totalApps = rows.reduce((sum, r) => sum + (r.applications || 0), 0);
   const totalShortlisted = rows.reduce((sum, r) => sum + (r.shortlisted || 0), 0);
   const totalSelected = rows.reduce((sum, r) => sum + (r.selected || 0), 0);
+  const totalAccepted = rows.reduce((sum, r) => sum + (r.accepted || 0), 0);
   const hireRate = totalApps > 0 ? ((totalSelected / totalApps) * 100).toFixed(1) : '0.0';
 
   const tabCounts = {
@@ -3051,11 +3415,149 @@ export function CompanyReport() {
             label: 'Selected / Placed',
             value: totalSelected,
             icon: 'Award',
-            note: `${hireRate}% placement rate`
+            note: `${totalAccepted} offers accepted · ${hireRate}% rate`
           }
         ]}
       />
 
+      {/* Analytics Dimension Switcher */}
+      <div className="filter-panel" style={{ marginBottom: 16 }}>
+        <div className="filter-pill-row">
+          {[
+            { id: 'DRIVES', label: 'Drive-Wise Summary', count: rows.length },
+            { id: 'DEPARTMENT', label: 'Department-Wise Analytics', count: byDepartment.length },
+            { id: 'PROGRAMME', label: 'Programme-Wise Analytics', count: byProgramme.length },
+            { id: 'YEAR', label: 'Year-Wise Analytics', count: byYear.length }
+          ].map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              className={`filter-pill ${analyticsView === v.id ? 'active' : ''}`}
+              onClick={() => setAnalyticsView(v.id)}
+            >
+              <span>{v.label}</span>
+              <span className="pill-count">{v.count}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {analyticsView === 'DEPARTMENT' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Card title="Department-Wise Recruitment Funnel">
+            {byDepartment.length > 0 ? (
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={byDepartment} margin={{ top: 10, right: 16, bottom: 28, left: 0 }}>
+                  <CartesianGrid vertical={false} stroke="#edf0f5" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-18} textAnchor="end" height={60} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="applications" name="Applications" fill="#167d8d" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="shortlisted" name="Shortlisted" fill="#0284c7" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="selected" name="Selected" fill="#10b981" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="accepted" name="Offers Accepted" fill="#eab64f" radius={[5, 5, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <Empty title="No department applicant data yet" />
+            )}
+          </Card>
+          <Card title="Department-Wise Breakdown">
+            <DataTable
+              rows={byDepartment}
+              columns={[
+                { key: 'name', label: 'Department' },
+                { key: 'applications', label: 'Applications' },
+                { key: 'shortlisted', label: 'Shortlisted' },
+                { key: 'selected', label: 'Selected' },
+                { key: 'accepted', label: 'Accepted Offers' },
+                { key: 'rejected', label: 'Rejected' },
+                { key: 'selectionRate', label: 'Selection Rate', render: (r) => `${r.selectionRate}%` }
+              ]}
+            />
+          </Card>
+        </div>
+      )}
+
+      {analyticsView === 'PROGRAMME' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Card title="Programme-Wise Recruitment Funnel">
+            {byProgramme.length > 0 ? (
+              <ResponsiveContainer width="100%" height={290}>
+                <BarChart data={byProgramme} margin={{ top: 10, right: 16, bottom: 38, left: 0 }}>
+                  <CartesianGrid vertical={false} stroke="#edf0f5" />
+                  <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-22} textAnchor="end" height={75} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="applications" name="Applications" fill="#167d8d" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="selected" name="Selected" fill="#10b981" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="accepted" name="Offers Accepted" fill="#eab64f" radius={[5, 5, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <Empty title="No programme applicant data yet" />
+            )}
+          </Card>
+          <Card title="Programme-Wise Breakdown">
+            <DataTable
+              rows={byProgramme}
+              columns={[
+                { key: 'name', label: 'Programme' },
+                { key: 'departmentName', label: 'Department' },
+                { key: 'level', label: 'Level', render: (r) => <Badge value={r.level} /> },
+                { key: 'applications', label: 'Applications' },
+                { key: 'shortlisted', label: 'Shortlisted' },
+                { key: 'selected', label: 'Selected' },
+                { key: 'accepted', label: 'Accepted Offers' },
+                { key: 'selectionRate', label: 'Selection Rate', render: (r) => `${r.selectionRate}%` }
+              ]}
+            />
+          </Card>
+        </div>
+      )}
+
+      {analyticsView === 'YEAR' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Card title="Passing-Out Year-Wise Recruitment Funnel">
+            {byYear.length > 0 ? (
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={byYear}>
+                  <CartesianGrid vertical={false} stroke="#edf0f5" />
+                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="applications" name="Applications" fill="#167d8d" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="shortlisted" name="Shortlisted" fill="#0284c7" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="selected" name="Selected" fill="#10b981" radius={[5, 5, 0, 0]} />
+                  <Bar dataKey="accepted" name="Offers Accepted" fill="#eab64f" radius={[5, 5, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <Empty title="No passing-out year applicant data yet" />
+            )}
+          </Card>
+          <Card title="Passing-Out Year-Wise Breakdown">
+            <DataTable
+              rows={byYear}
+              columns={[
+                { key: 'year', label: 'Passing-Out Year' },
+                { key: 'applications', label: 'Applications' },
+                { key: 'shortlisted', label: 'Shortlisted' },
+                { key: 'selected', label: 'Selected' },
+                { key: 'accepted', label: 'Accepted Offers' },
+                { key: 'rejected', label: 'Rejected' },
+                { key: 'selectionRate', label: 'Selection Rate', render: (r) => `${r.selectionRate}%` }
+              ]}
+            />
+          </Card>
+        </div>
+      )}
+
+      {analyticsView === 'DRIVES' && (
+      <>
       {/* Advanced Filter Panel */}
       <div className="filter-panel">
         <div className="filter-pill-row">
@@ -3176,6 +3678,7 @@ export function CompanyReport() {
             }))}
             columns={[
               { key: 'job', label: 'Job Title' },
+              { key: 'openings', label: 'Openings', render: (r) => <span>{r.openings ?? 0}</span> },
               { key: 'approval', label: 'Approval', render: (r) => <Badge value={r.approval} /> },
               {
                 key: 'applications',
@@ -3196,6 +3699,13 @@ export function CompanyReport() {
                 label: 'Selected (Hired)',
                 render: (r) => (
                   <span style={{ fontWeight: 800, color: '#0e7043' }}>{r.selected}</span>
+                )
+              },
+              {
+                key: 'accepted',
+                label: 'Offers Accepted',
+                render: (r) => (
+                  <span style={{ fontWeight: 700, color: '#0f766e' }}>{r.accepted ?? 0}</span>
                 )
               },
               {
@@ -3220,6 +3730,8 @@ export function CompanyReport() {
             ]}
           />
         </Card>
+      )}
+      </>
       )}
     </>
   );

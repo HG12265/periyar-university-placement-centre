@@ -162,6 +162,25 @@ CREATE TABLE `Education` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
+
+-- ----------------------------------------------------------------------------
+-- Table structure for table `StudentBacklog`
+-- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `StudentBacklog`;
+CREATE TABLE `StudentBacklog` (
+  `id` VARCHAR(36) NOT NULL,
+  `studentId` VARCHAR(36) NOT NULL,
+  `subjectName` VARCHAR(191) NOT NULL,
+  `subjectCode` VARCHAR(40) NULL,
+  `semester` VARCHAR(40) NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+  `remarks` VARCHAR(500) NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  INDEX `StudentBacklog_studentId_status_idx` (`studentId`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 10. Table structure for table `StudentSkill`
 -- ----------------------------------------------------------------------------
 DROP TABLE IF EXISTS `StudentSkill`;
@@ -262,6 +281,7 @@ CREATE TABLE `Job` (
   `title` VARCHAR(191) NOT NULL,
   `description` LONGTEXT NOT NULL,
   `jobType` VARCHAR(40) NOT NULL,
+  `openings` INT NOT NULL DEFAULT 0,
   `salaryMin` DECIMAL(12, 2) NULL,
   `salaryMax` DECIMAL(12, 2) NULL,
   `salaryUnit` VARCHAR(30) NOT NULL DEFAULT 'LPA',
@@ -323,6 +343,13 @@ CREATE TABLE `Application` (
   `status` ENUM('APPLIED','SHORTLISTED','SELECTED','REJECTED') NOT NULL DEFAULT 'APPLIED',
   `coverLetter` TEXT NULL,
   `resumeFileId` VARCHAR(36) NOT NULL,
+  `offerLetterFileId` VARCHAR(36) NULL,
+  `offerLetterName` VARCHAR(255) NULL,
+  `offerLetterMime` VARCHAR(120) NULL,
+  `offerUploadedAt` DATETIME(3) NULL,
+  `offerStatus` ENUM('PENDING','ACCEPTED','DECLINED') NULL,
+  `offerRespondedAt` DATETIME(3) NULL,
+  `offerResponseNote` VARCHAR(500) NULL,
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   `selectedAt` DATETIME(3) NULL,
@@ -509,6 +536,8 @@ ALTER TABLE Experience ADD CONSTRAINT Experience_studentId_fkey FOREIGN KEY (stu
 ALTER TABLE AnnouncementDepartment ADD CONSTRAINT AnnouncementDepartment_announcementId_fkey FOREIGN KEY (nnouncementId) REFERENCES Announcement (id) ON DELETE CASCADE ON UPDATE CASCADE;
 
 ALTER TABLE AnnouncementDepartment ADD CONSTRAINT AnnouncementDepartment_departmentId_fkey FOREIGN KEY (departmentId) REFERENCES Department (id) ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE `StudentBacklog` ADD CONSTRAINT `StudentBacklog_studentId_fkey` FOREIGN KEY (`studentId`) REFERENCES `Student` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- ============================================================================
 -- INITIAL SEED DATA

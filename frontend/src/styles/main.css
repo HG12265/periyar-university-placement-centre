@@ -3231,6 +3231,8 @@ img {
 
 .status-approved,
 .status-selected,
+.status-accepted,
+.status-cleared,
 .status-active {
   background: var(--status-success-bg);
   color: var(--status-success-fg);
@@ -3239,6 +3241,7 @@ img {
 
 .status-approved .status-dot,
 .status-selected .status-dot,
+.status-accepted .status-dot,
 .status-active .status-dot {
   box-shadow: 0 0 6px #10b981;
   animation: pulseDot 2s infinite ease-in-out;
@@ -3258,6 +3261,7 @@ img {
 }
 
 .status-rejected,
+.status-declined,
 .status-disabled {
   background: var(--status-danger-bg);
   color: var(--status-danger-fg);

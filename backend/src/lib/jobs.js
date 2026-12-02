@@ -14,15 +14,38 @@ import { db, fail, listOf, required, integer, toDate, cleaned } from './core.js'
 import { canViewJob } from './policies.js';
 
 /**
+ * Complete corporate profile select used across Student, Admin, and Coordinator views.
+ */
+export const companyProfileSelect = {
+  id: true,
+  name: true,
+  logoFileId: true,
+  website: true,
+  address: true,
+  industry: true,
+  employeeSize: true,
+  foundedYear: true,
+  description: true,
+  linkedin: true,
+  twitter: true,
+  contactName: true,
+  contactPhone: true,
+  contactEmail: true,
+  contactDesignation: true,
+  user: {
+    select: {
+      email: true,
+      status: true
+    }
+  }
+};
+
+/**
  * Standard Prisma include query for job records.
  */
 export const jobInclude = {
   company: {
-    select: {
-      id: true,
-      name: true,
-      logoFileId: true
-    }
+    select: companyProfileSelect
   },
   departments: true,
   programmes: true,
@@ -118,11 +141,18 @@ export async function validateJob(body) {
     fail(400, 'Invalid salary range');
   }
 
+  const rawOpenings =
+    body.openings === '' || body.openings == null ? 0 : Number(body.openings);
+  if (!Number.isInteger(rawOpenings) || rawOpenings < 0 || rawOpenings > 100000) {
+    fail(400, 'Number of openings must be a whole number (0 or greater)');
+  }
+
   return {
     data: {
       title: required(body.title, 'Job title'),
       description: required(body.description, 'Description', 20000),
       jobType: ['Full Time', 'Internship'].includes(body.jobType) ? body.jobType : 'Full Time',
+      openings: rawOpenings,
       salaryMin: min,
       salaryMax: max,
       salaryUnit: cleaned(body.salaryUnit || 'LPA', 30),

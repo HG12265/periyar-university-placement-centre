@@ -43,7 +43,9 @@ import {
   applicationRow,
   applicationInclude
 } from '../lib/excel.js';
-import { canTransition, canAcceptOffer } from '../lib/policies.js';
+import { canTransition, canAcceptOffer, activeOffersWhere } from '../lib/policies.js';
+import { buildCompanyAnalytics } from '../lib/analytics.js';
+import { cleanupFileAsset } from '../lib/announcements.js';
 
 const r = Router();
 
@@ -58,6 +60,7 @@ const applicantInclude = {
       department: true,
       programme: true,
       education: true,
+      backlogs: { orderBy: [{ status: 'asc' }, { createdAt: 'desc' }] },
       skills: true,
       projects: true,
       internships: true,
@@ -357,10 +360,10 @@ r.patch(
 
         if (status === 'SELECTED') {
           const count = await tx.application.count({
-            where: { studentId: original.studentId, status: 'SELECTED' }
+            where: activeOffersWhere(original.studentId)
           });
           if (!canAcceptOffer(count)) {
-            fail(409, 'Selection blocked: student already holds two confirmed offers');
+            fail(409, 'Selection blocked: student already holds two active or accepted offers');
           }
         }
 
@@ -369,6 +372,7 @@ r.patch(
           data: {
             status,
             selectedAt: status === 'SELECTED' ? new Date() : null,
+            offerStatus: status === 'SELECTED' ? 'PENDING' : null,
             history: {
               create: {
                 fromStatus: app.status,
@@ -394,6 +398,104 @@ r.patch(
       to: status
     });
 
+    res.json(updated);
+  })
+);
+
+r.post(
+  '/applications/:id/offer-letter',
+  asyncRoute(async (req, res) => {
+    const original = await db.application.findFirst({
+      where: { id: req.params.id, job: { companyId: companyId(req) } },
+      include: { job: { include: { company: true } }, student: true }
+    });
+    if (!original) fail(404, 'Applicant not found');
+    if (original.status !== 'SELECTED') {
+      fail(409, 'Offer letters can only be uploaded for SELECTED candidates');
+    }
+
+    const fileId = required(req.body.offerLetterFileId, 'Offer letter file', 36);
+    const file = await db.fileAsset.findFirst({
+      where: {
+        id: fileId,
+        ownerType: 'COMPANY',
+        ownerId: companyId(req),
+        purpose: 'offer_letter'
+      }
+    });
+    if (!file) fail(400, 'Uploaded offer letter file not found or invalid');
+
+    const oldFileId =
+      original.offerLetterFileId && original.offerLetterFileId !== file.id
+        ? original.offerLetterFileId
+        : null;
+
+    const updated = await db.$transaction(async (tx) => {
+      const next = await tx.application.update({
+        where: { id: original.id },
+        data: {
+          offerLetterFileId: file.id,
+          offerLetterName: file.originalName,
+          offerLetterMime: file.mimeType,
+          offerUploadedAt: new Date(),
+          offerStatus: original.offerStatus || 'PENDING',
+          history: {
+            create: {
+              fromStatus: original.status,
+              toStatus: original.status,
+              actorUserId: req.user.id,
+              note: `Offer letter uploaded: ${file.originalName}`.slice(0, 500)
+            }
+          }
+        }
+      });
+
+      await notify(
+        original.student.userId,
+        `Offer letter uploaded for ${original.job.title} at ${original.job.company.name}. Open Application Tracking to review and accept your offer.`,
+        tx
+      );
+      return next;
+    });
+
+    if (oldFileId) {
+      await cleanupFileAsset(oldFileId);
+    }
+
+    await audit(req.user.id, 'UPLOAD_OFFER_LETTER', 'application', original.id, {
+      fileId: file.id
+    });
+    res.json(updated);
+  })
+);
+
+r.delete(
+  '/applications/:id/offer-letter',
+  asyncRoute(async (req, res) => {
+    const original = await db.application.findFirst({
+      where: { id: req.params.id, job: { companyId: companyId(req) } }
+    });
+    if (!original) fail(404, 'Applicant not found');
+    if (original.offerStatus === 'ACCEPTED') {
+      fail(409, 'Cannot remove an offer letter after the student has accepted the offer');
+    }
+
+    const oldFileId = original.offerLetterFileId;
+    const updated = await db.application.update({
+      where: { id: original.id },
+      data: {
+        offerLetterFileId: null,
+        offerLetterName: null,
+        offerLetterMime: null,
+        offerUploadedAt: null
+      }
+    });
+
+    if (oldFileId) {
+      await cleanupFileAsset(oldFileId);
+    }
+
+    await audit(req.user.id, 'REMOVE_OFFER_LETTER', 'application', original.id);
     res.json(updated);
   })
 );
@@ -425,15 +527,28 @@ r.get(
       where: { companyId: companyId(req) },
       include: {
         _count: { select: { applications: true } },
-        applications: { select: { status: true } }
+        applications: {
+          include: {
+            student: {
+              include: {
+                department: true,
+                programme: true
+              }
+            }
+          }
+        }
       },
       orderBy: { createdAt: 'desc' }
     });
+
+    const allApps = jobs.flatMap((j) => j.applications);
+    const analytics = buildCompanyAnalytics(allApps);
 
     res.json({
       rows: jobs.map((j) => ({
         id: j.id,
         job: j.title,
+        openings: j.openings ?? 0,
         approval: j.approval,
         jobType: j.jobType,
         active: j.active,
@@ -443,8 +558,12 @@ r.get(
         applications: j.applications.length,
         shortlisted: j.applications.filter((a) => a.status === 'SHORTLISTED').length,
         selected: j.applications.filter((a) => a.status === 'SELECTED').length,
+        accepted: j.applications.filter(
+          (a) => a.status === 'SELECTED' && a.offerStatus === 'ACCEPTED'
+        ).length,
         rejected: j.applications.filter((a) => a.status === 'REJECTED').length
-      }))
+      })),
+      ...analytics
     });
   })
 );
@@ -455,25 +574,31 @@ r.get(
     const jobs = await db.job.findMany({
       where: { companyId: companyId(req) },
       include: {
-        applications: { select: { status: true } }
+        applications: { select: { status: true, offerStatus: true } }
       }
     });
 
     const headers = [
       ['job', 'Job Title', 35],
+      ['openings', 'Openings', 14],
       ['approval', 'Approval', 18],
       ['applications', 'Applications', 18],
       ['shortlisted', 'Shortlisted', 18],
       ['selected', 'Selected', 18],
+      ['accepted', 'Offers Accepted', 18],
       ['rejected', 'Rejected', 18]
     ];
 
     const rows = jobs.map((j) => ({
       job: j.title,
+      openings: j.openings ?? 0,
       approval: j.approval,
       applications: j.applications.length,
       shortlisted: j.applications.filter((a) => a.status === 'SHORTLISTED').length,
       selected: j.applications.filter((a) => a.status === 'SELECTED').length,
+      accepted: j.applications.filter(
+        (a) => a.status === 'SELECTED' && a.offerStatus === 'ACCEPTED'
+      ).length,
       rejected: j.applications.filter((a) => a.status === 'REJECTED').length
     }));
 

@@ -118,7 +118,8 @@ export const studentHeaders = [
   ['company', 'Company', 26],
   ['job', 'Job', 26],
   ['date', 'Selected / Applied At', 25],
-  ['status', 'Status', 17]
+  ['status', 'Status', 17],
+  ['offerStatus', 'Offer Response', 18]
 ];
 
 /**
@@ -135,7 +136,8 @@ export function applicationRow(app) {
     company: app.job.company.name,
     job: app.job.title,
     date: (app.selectedAt || app.createdAt).toISOString().slice(0, 10),
-    status: app.status
+    status: app.status,
+    offerStatus: app.status === 'SELECTED' ? (app.offerStatus || 'PENDING') : '—'
   };
 }
 

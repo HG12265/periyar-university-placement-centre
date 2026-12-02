@@ -72,6 +72,12 @@ const types = {
     folder: 'jobs/attachments',
     limit: 10 * 1024 * 1024,
     extensions: ['.pdf', '.jpg', '.jpeg', '.png', '.webp']
+  },
+  offer_letter: {
+    role: 'COMPANY',
+    folder: 'companies/offer-letters',
+    limit: 10 * 1024 * 1024,
+    extensions: ['.pdf', '.jpg', '.jpeg', '.png', '.webp']
   }
 };
 
@@ -136,6 +142,25 @@ async function canRead(req, file) {
   // Recruitment drive attachments (posters/flyers/PDF documents) are viewable by all authenticated users
   if (file.purpose === 'job_attachment' || file.ownerType === 'JOB') return true;
 
+  // Confidential Offer Letters: only Admin, uploading Company, the selected Student, or Student's Coordinator
+  if (file.purpose === 'offer_letter') {
+    if (user.role === 'COMPANY') return file.ownerId === user.company?.id;
+    if (user.role === 'STUDENT') {
+      return !!(await db.application.findFirst({
+        where: { offerLetterFileId: file.id, studentId: user.student?.id }
+      }));
+    }
+    if (user.role === 'DEPARTMENT_COORDINATOR') {
+      return !!(await db.application.findFirst({
+        where: {
+          offerLetterFileId: file.id,
+          student: { departmentId: user.coordinator?.departmentId }
+        }
+      }));
+    }
+    return false;
+  }
+
   if (file.ownerType === 'COMPANY') {
     return user.role === 'COMPANY' && user.company?.id === file.ownerId;
   }
@@ -197,7 +222,7 @@ r.post(
     }
 
     const ownerType =
-      purpose === 'logo'
+      purpose === 'logo' || purpose === 'offer_letter'
         ? 'COMPANY'
         : purpose === 'announcement'
         ? 'ANNOUNCEMENT'
@@ -205,7 +230,7 @@ r.post(
         ? 'JOB'
         : 'STUDENT';
     const ownerId =
-      purpose === 'logo' || purpose === 'job_attachment'
+      purpose === 'logo' || purpose === 'job_attachment' || purpose === 'offer_letter'
         ? req.user.company.id
         : purpose === 'announcement'
         ? req.user.id
@@ -391,9 +416,14 @@ r.delete(
         req.user.role === 'UNIVERSITY_ADMIN' ||
         (req.user.role === 'DEPARTMENT_COORDINATOR' && f.ownerId === req.user.id);
       if (!canDel) fail(403, 'Cannot delete this file');
+    } else if (['logo', 'offer_letter', 'job_attachment'].includes(f.purpose)) {
+      const expectedOwnerType = f.purpose === 'job_attachment' ? 'JOB' : 'COMPANY';
+      if (req.user.role !== 'COMPANY' || f.ownerId !== req.user.company?.id || f.ownerType !== expectedOwnerType) {
+        fail(403, 'Cannot delete this file');
+      }
     } else {
-      const ownerId = f.purpose === 'logo' ? req.user.company?.id : req.user.student?.id;
-      if (f.ownerId !== ownerId || f.ownerType !== (f.purpose === 'logo' ? 'COMPANY' : 'STUDENT')) {
+      const ownerId = req.user.student?.id;
+      if (f.ownerId !== ownerId || f.ownerType !== 'STUDENT') {
         fail(403, 'Cannot delete this file');
       }
     }
@@ -402,11 +432,37 @@ r.delete(
       fail(409, 'Resume is attached to application history and must be retained');
     }
 
-    const ownerId = f.purpose === 'logo' ? req.user.company?.id : req.user.student?.id;
+    if (
+      f.purpose === 'offer_letter' &&
+      (await db.application.findFirst({ where: { offerLetterFileId: f.id, offerStatus: 'ACCEPTED' } }))
+    ) {
+      fail(409, 'Accepted offer letters cannot be deleted');
+    }
+
+    const ownerId = ['logo', 'offer_letter', 'job_attachment'].includes(f.purpose)
+      ? req.user.company?.id
+      : req.user.student?.id;
 
     await db.$transaction(async (tx) => {
       if (f.purpose === 'announcement') {
         await tx.announcement.updateMany({
+          where: { attachmentFileId: f.id },
+          data: { attachmentFileId: null, attachmentName: null, attachmentMime: null }
+        });
+      }
+      if (f.purpose === 'offer_letter') {
+        await tx.application.updateMany({
+          where: { offerLetterFileId: f.id },
+          data: {
+            offerLetterFileId: null,
+            offerLetterName: null,
+            offerLetterMime: null,
+            offerUploadedAt: null
+          }
+        });
+      }
+      if (f.purpose === 'job_attachment') {
+        await tx.job.updateMany({
           where: { attachmentFileId: f.id },
           data: { attachmentFileId: null, attachmentName: null, attachmentMime: null }
         });

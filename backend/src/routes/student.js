@@ -40,7 +40,7 @@ import {
   jobInclude,
   eligible
 } from '../lib/jobs.js';
-import { canAcceptOffer } from '../lib/policies.js';
+import { canAcceptOffer, activeOffersWhere } from '../lib/policies.js';
 import {
   announcementInclude,
   studentAnnouncementsWhere
@@ -59,6 +59,7 @@ const studentProfileInclude = {
   department: true,
   programme: true,
   education: true,
+  backlogs: { orderBy: [{ status: 'asc' }, { createdAt: 'desc' }] },
   skills: true,
   projects: true,
   internships: true,
@@ -129,7 +130,10 @@ r.get(
         eligibleJobs: jobs,
         applications: applications.length,
         shortlisted: applications.filter((a) => a.status === 'SHORTLISTED').length,
-        selected
+        selected,
+        acceptedOffers: applications.filter(
+          (a) => a.status === 'SELECTED' && a.offerStatus === 'ACCEPTED'
+        ).length
       },
       recentApplications: applications.slice(0, 5),
       announcements
@@ -270,6 +274,21 @@ const collections = {
       year: integer(b.year, 'Year'),
       fileId: cleaned(b.fileId, 36) || null
     })
+  },
+  backlogs: {
+    model: 'studentBacklog',
+    fields: (b) => {
+      const status = ['ACTIVE', 'CLEARED'].includes(String(b.status || 'ACTIVE').toUpperCase())
+        ? String(b.status || 'ACTIVE').toUpperCase()
+        : 'ACTIVE';
+      return {
+        subjectName: required(b.subjectName, 'Subject / Paper Name', 191),
+        subjectCode: cleaned(b.subjectCode, 40) || null,
+        semester: cleaned(b.semester, 40) || null,
+        status,
+        remarks: cleaned(b.remarks, 500) || null
+      };
+    }
   }
 };
 
@@ -378,7 +397,15 @@ r.get(
         ...jobInclude,
         applications: {
           where: { studentId: student.id },
-          select: { id: true, status: true, createdAt: true }
+          select: {
+            id: true,
+            status: true,
+            offerStatus: true,
+            offerLetterFileId: true,
+            offerLetterName: true,
+            offerUploadedAt: true,
+            createdAt: true
+          }
         }
       },
       orderBy: { deadline: 'desc' }
@@ -422,7 +449,15 @@ r.get(
         },
         applications: {
           where: { studentId: student.id },
-          select: { id: true, status: true, createdAt: true }
+          select: {
+            id: true,
+            status: true,
+            offerStatus: true,
+            offerLetterFileId: true,
+            offerLetterName: true,
+            offerUploadedAt: true,
+            createdAt: true
+          }
         }
       }
     });
@@ -454,10 +489,10 @@ r.post(
         await tx.$queryRaw`SELECT id FROM Student WHERE id = ${student.id} FOR UPDATE`;
 
         const selected = await tx.application.count({
-          where: { studentId: student.id, status: 'SELECTED' }
+          where: activeOffersWhere(student.id)
         });
         if (!canAcceptOffer(selected)) {
-          fail(409, 'Two selected offers reached. Further applications are not allowed');
+          fail(409, 'Two active/accepted offers reached. Further applications are not allowed');
         }
 
         const job = await tx.job.findUnique({
@@ -538,6 +573,87 @@ r.get(
       orderBy: { createdAt: 'desc' }
     });
     res.json(applications);
+  })
+);
+
+r.post(
+  '/applications/:id/respond-offer',
+  asyncRoute(async (req, res) => {
+    const decision = String(req.body.decision || '').toUpperCase();
+    if (!['ACCEPTED', 'DECLINED'].includes(decision)) {
+      fail(400, 'Choose ACCEPTED or DECLINED');
+    }
+    const note = cleaned(req.body.note, 500) || null;
+
+    const updated = await db.$transaction(
+      async (tx) => {
+        const sId = studentId(req);
+        await tx.$queryRaw`SELECT id FROM Student WHERE id = ${sId} FOR UPDATE`;
+
+        const app = await tx.application.findFirst({
+          where: { id: req.params.id, studentId: sId },
+          include: {
+            job: { include: { company: true } },
+            student: { include: { user: { select: { fullName: true } } } }
+          }
+        });
+        if (!app) fail(404, 'Application not found');
+        if (app.status !== 'SELECTED') {
+          fail(409, 'You can only respond to selected job offers');
+        }
+        if (!app.offerLetterFileId) {
+          fail(400, 'Offer acceptance is unlocked only after the company uploads your offer letter');
+        }
+        if (app.offerStatus && app.offerStatus !== 'PENDING') {
+          fail(409, `You have already ${app.offerStatus.toLowerCase()} this offer`);
+        }
+
+        if (decision === 'ACCEPTED') {
+          const acceptedCount = await tx.application.count({
+            where: {
+              studentId: sId,
+              status: 'SELECTED',
+              offerStatus: 'ACCEPTED'
+            }
+          });
+          if (!canAcceptOffer(acceptedCount)) {
+            fail(409, 'Maximum limit reached: A student can accept at most two placement offers');
+          }
+        }
+
+        const next = await tx.application.update({
+          where: { id: app.id },
+          data: {
+            offerStatus: decision,
+            offerRespondedAt: new Date(),
+            offerResponseNote: note,
+            history: {
+              create: {
+                fromStatus: app.status,
+                toStatus: app.status,
+                actorUserId: req.user.id,
+                note:
+                  decision === 'ACCEPTED'
+                    ? `Student accepted the offer letter${note ? `: ${note}` : ''}`.slice(0, 500)
+                    : `Student declined the offer letter${note ? `: ${note}` : ''}`.slice(0, 500)
+              }
+            }
+          }
+        });
+
+        await notify(
+          app.job.company.userId,
+          `${app.student.user.fullName} has ${decision === 'ACCEPTED' ? 'accepted' : 'declined'} your offer for ${app.job.title}.`,
+          tx
+        );
+
+        return next;
+      },
+      { isolationLevel: 'Serializable', timeout: 15000 }
+    );
+
+    await audit(req.user.id, `OFFER_${decision}`, 'application', updated.id);
+    res.json(updated);
   })
 );
 
