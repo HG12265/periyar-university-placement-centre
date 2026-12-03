@@ -50,6 +50,11 @@ import {
   applicationInclude
 } from '../lib/excel.js';
 import { buildInstitutionalAnalytics } from '../lib/analytics.js';
+import {
+  buildPlacementWhere,
+  summarizePlacements,
+  exportPlacementsWorkbook
+} from '../lib/affiliated.js';
 
 const r = Router();
 
@@ -970,10 +975,10 @@ r.post(
         ...input.attachment,
         ...(input.departmentIds.length > 0
           ? {
-              targetDepartments: {
-                create: input.departmentIds.map((departmentId) => ({ departmentId }))
-              }
+            targetDepartments: {
+              create: input.departmentIds.map((departmentId) => ({ departmentId }))
             }
+          }
           : {})
       },
       include: {
@@ -1019,10 +1024,10 @@ r.patch(
           ...input.attachment,
           ...(input.departmentIds.length > 0
             ? {
-                targetDepartments: {
-                  create: input.departmentIds.map((departmentId) => ({ departmentId }))
-                }
+              targetDepartments: {
+                create: input.departmentIds.map((departmentId) => ({ departmentId }))
               }
+            }
             : {})
         },
         include: {
@@ -1060,6 +1065,241 @@ r.delete(
 
     await audit(req.user.id, 'DELETE', 'announcement', item.id);
     res.json({ message: 'Announcement deleted' });
+  })
+);
+
+// ----------------------------------------------------------------------------
+// 10. AFFILIATED COLLEGES & EXTERNAL PLACEMENT MONITORING
+// ----------------------------------------------------------------------------
+r.get(
+  '/affiliated-colleges',
+  asyncRoute(async (req, res) => {
+    const colleges = await db.affiliatedCollege.findMany({
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            status: true,
+            mustChangePassword: true,
+            createdAt: true
+          }
+        },
+        _count: { select: { placements: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(colleges);
+  })
+);
+
+r.post(
+  '/affiliated-colleges',
+  asyncRoute(async (req, res) => {
+    const name = required(req.body.name, 'College Name', 191);
+    const email = emailOf(req.body.email);
+    const passwordHash = await bcrypt.hash(strongPassword(req.body.password), 12);
+
+    const existing = await db.user.findUnique({ where: { email } });
+    if (existing) fail(409, 'A login account with this email already exists');
+
+    const user = await db.user.create({
+      data: {
+        email,
+        fullName: name,
+        passwordHash,
+        role: 'AFFILIATED_COLLEGE',
+        status: 'ACTIVE',
+        mustChangePassword: true,
+        affiliatedCollege: {
+          create: {
+            name,
+            code: cleaned(req.body.code, 60) || null,
+            city: cleaned(req.body.city, 120) || null,
+            phone: cleaned(req.body.phone, 40) || null
+          }
+        }
+      },
+      include: { affiliatedCollege: true }
+    });
+
+    await audit(req.user.id, 'CREATE', 'affiliatedCollege', user.affiliatedCollege.id, {
+      name,
+      email
+    });
+    res.status(201).json({
+      id: user.affiliatedCollege.id,
+      name,
+      email
+    });
+  })
+);
+
+r.patch(
+  '/affiliated-colleges/:id',
+  asyncRoute(async (req, res) => {
+    const item = await db.affiliatedCollege.findUnique({
+      where: { id: req.params.id },
+      include: { user: true }
+    });
+    if (!item) fail(404, 'Affiliated college not found');
+
+    const name = required(req.body.name, 'College Name', 191);
+    const email = emailOf(req.body.email ?? item.user?.email);
+    const status = req.body.status === 'DISABLED' ? 'DISABLED' : 'ACTIVE';
+
+    if (email !== item.user?.email) {
+      const conflict = await db.user.findUnique({ where: { email } });
+      if (conflict) fail(409, 'Another account already uses this email');
+    }
+
+    await db.$transaction(async (tx) => {
+      await tx.affiliatedCollege.update({
+        where: { id: item.id },
+        data: {
+          name,
+          code: cleaned(req.body.code, 60) || null,
+          city: cleaned(req.body.city, 120) || null,
+          phone: cleaned(req.body.phone, 40) || null
+        }
+      });
+      await tx.user.update({
+        where: { id: item.userId },
+        data: { fullName: name, email, status }
+      });
+      if (status === 'DISABLED') {
+        await tx.session.deleteMany({ where: { userId: item.userId } });
+      }
+    });
+
+    await audit(req.user.id, 'UPDATE', 'affiliatedCollege', item.id, { name, email, status });
+    res.json({ message: 'Affiliated college updated' });
+  })
+);
+
+r.post(
+  '/affiliated-colleges/:id/reset-password',
+  asyncRoute(async (req, res) => {
+    const item = await db.affiliatedCollege.findUnique({
+      where: { id: req.params.id }
+    });
+    if (!item) fail(404, 'Affiliated college not found');
+
+    const passwordHash = await bcrypt.hash(strongPassword(req.body.password), 12);
+    await db.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: item.userId },
+        data: { passwordHash, mustChangePassword: true, status: 'ACTIVE' }
+      });
+      await tx.session.deleteMany({ where: { userId: item.userId } });
+    });
+
+    await audit(req.user.id, 'RESET_PASSWORD', 'affiliatedCollege', item.id);
+    res.json({ message: 'College password reset; college will set a new password on next login' });
+  })
+);
+
+r.delete(
+  '/affiliated-colleges/:id',
+  asyncRoute(async (req, res) => {
+    const item = await db.affiliatedCollege.findUnique({
+      where: { id: req.params.id }
+    });
+    if (!item) fail(404, 'Affiliated college not found');
+
+    await db.$transaction(async (tx) => {
+      await tx.affiliatedCollegePlacement.deleteMany({ where: { collegeId: item.id } });
+      await tx.affiliatedCollege.delete({ where: { id: item.id } });
+      await tx.user.delete({ where: { id: item.userId } });
+    });
+
+    await audit(req.user.id, 'DELETE', 'affiliatedCollege', item.id, { name: item.name });
+    res.json({ message: `Affiliated college "${item.name}" and its login removed` });
+  })
+);
+
+r.get(
+  '/affiliated-placements',
+  asyncRoute(async (req, res) => {
+    const where = buildPlacementWhere(req.query);
+    const [items, allColleges, allFacets] = await Promise.all([
+      db.affiliatedCollegePlacement.findMany({
+        where,
+        include: {
+          college: {
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              city: true,
+              user: { select: { email: true } }
+            }
+          }
+        },
+        orderBy: [{ passingYear: 'desc' }, { createdAt: 'desc' }]
+      }),
+      db.affiliatedCollege.findMany({
+        select: { id: true, name: true, code: true },
+        orderBy: { name: 'asc' }
+      }),
+      db.affiliatedCollegePlacement.findMany({
+        select: { passingYear: true, department: true, collegeId: true }
+      })
+    ]);
+
+    const summary = summarizePlacements(items);
+    const collegeCounts = new Map();
+    for (const row of items) {
+      const label = row.college?.name || 'Unknown College';
+      collegeCounts.set(label, (collegeCounts.get(label) || 0) + 1);
+    }
+
+    const years = [...new Set(allFacets.map((x) => x.passingYear))].sort((a, b) => b - a);
+    const departments = [
+      ...new Set(allFacets.map((x) => x.department.trim()).filter(Boolean))
+    ].sort();
+
+    res.json({
+      items,
+      colleges: allColleges,
+      years,
+      departments,
+      stats: {
+        totalPlacements: summary.totalPlacements,
+        uniqueCompanies: summary.uniqueCompanies,
+        uniqueDepartments: summary.uniqueDepartments,
+        reportingColleges: new Set(items.map((x) => x.collegeId)).size,
+        totalColleges: allColleges.length
+      },
+      byDepartment: summary.byDepartment,
+      byYear: summary.byYear,
+      byCollege: [...collegeCounts.entries()]
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count)
+    });
+  })
+);
+
+r.get(
+  '/affiliated-placements/export',
+  asyncRoute(async (req, res) => {
+    const where = buildPlacementWhere(req.query);
+    const items = await db.affiliatedCollegePlacement.findMany({
+      where,
+      include: {
+        college: {
+          select: {
+            id: true,
+            name: true,
+            user: { select: { email: true } }
+          }
+        }
+      },
+      orderBy: [{ passingYear: 'desc' }, { createdAt: 'desc' }]
+    });
+
+    await exportPlacementsWorkbook(res, 'Affiliated_Colleges_Placed_Students', items, true);
   })
 );
 

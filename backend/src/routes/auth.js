@@ -168,7 +168,7 @@ r.post(
 
     const user = await db.user.findUnique({
       where: { email },
-      include: { student: true, company: true, coordinator: true }
+      include: { student: true, company: true, coordinator: true, affiliatedCollege: true }
     });
 
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {

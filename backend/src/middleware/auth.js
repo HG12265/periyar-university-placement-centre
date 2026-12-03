@@ -45,7 +45,8 @@ export const requireAuth = asyncRoute(async (req, res, next) => {
         include: {
           student: true,
           company: true,
-          coordinator: true
+          coordinator: true,
+          affiliatedCollege: true
         }
       }
     }
@@ -128,4 +129,11 @@ export const coordinatorDept = (req) => {
     fail(403, 'Coordinator account required');
   }
   return req.user.coordinator.departmentId;
+};
+
+export const collegeId = (req) => {
+  if (!req.user.affiliatedCollege) {
+    fail(403, 'Affiliated college account required');
+  }
+  return req.user.affiliatedCollege.id;
 };

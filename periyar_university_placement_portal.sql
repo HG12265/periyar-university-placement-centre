@@ -23,7 +23,7 @@ CREATE TABLE `User` (
   `email` VARCHAR(191) NOT NULL,
   `fullName` VARCHAR(191) NOT NULL,
   `passwordHash` VARCHAR(255) NULL,
-  `role` ENUM('STUDENT','COMPANY','UNIVERSITY_ADMIN','DEPARTMENT_COORDINATOR') NOT NULL,
+  `role` ENUM('STUDENT','COMPANY','UNIVERSITY_ADMIN','DEPARTMENT_COORDINATOR','AFFILIATED_COLLEGE') NOT NULL,
   `status` ENUM('PENDING','ACTIVE','DISABLED') NOT NULL DEFAULT 'PENDING',
   `mustChangePassword` TINYINT(1) NOT NULL DEFAULT 0,
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -467,6 +467,47 @@ CREATE TABLE `AuditLog` (
   INDEX `AuditLog_actorUserId_createdAt_idx` (`actorUserId`,`createdAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ----------------------------------------------------------------------------
+-- 28. Table structure for table `AffiliatedCollege`
+-- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `AffiliatedCollege`;
+CREATE TABLE `AffiliatedCollege` (
+  `id` VARCHAR(36) NOT NULL,
+  `userId` VARCHAR(36) NOT NULL,
+  `name` VARCHAR(191) NOT NULL,
+  `code` VARCHAR(60) NULL,
+  `city` VARCHAR(120) NULL,
+  `phone` VARCHAR(40) NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `AffiliatedCollege_userId_key` (`userId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- 29. Table structure for table `AffiliatedCollegePlacement`
+-- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `AffiliatedCollegePlacement`;
+CREATE TABLE `AffiliatedCollegePlacement` (
+  `id` VARCHAR(36) NOT NULL,
+  `collegeId` VARCHAR(36) NOT NULL,
+  `companyName` VARCHAR(191) NOT NULL,
+  `companyEmail` VARCHAR(191) NOT NULL,
+  `studentName` VARCHAR(191) NOT NULL,
+  `department` VARCHAR(191) NOT NULL,
+  `role` VARCHAR(191) NOT NULL,
+  `passingYear` INT NOT NULL,
+  `package` VARCHAR(100) NOT NULL,
+  `workLocation` VARCHAR(255) NOT NULL,
+  `studentPhone` VARCHAR(40) NOT NULL,
+  `studentEmail` VARCHAR(191) NOT NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  INDEX `AffiliatedCollegePlacement_collegeId_passingYear_idx` (`collegeId`,`passingYear`),
+  INDEX `AffiliatedCollegePlacement_passingYear_idx` (`passingYear`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ============================================================================
 -- FOREIGN KEY CONSTRAINTS
 -- ============================================================================
@@ -538,6 +579,10 @@ ALTER TABLE AnnouncementDepartment ADD CONSTRAINT AnnouncementDepartment_announc
 ALTER TABLE AnnouncementDepartment ADD CONSTRAINT AnnouncementDepartment_departmentId_fkey FOREIGN KEY (departmentId) REFERENCES Department (id) ON DELETE CASCADE ON UPDATE CASCADE;
 
 ALTER TABLE `StudentBacklog` ADD CONSTRAINT `StudentBacklog_studentId_fkey` FOREIGN KEY (`studentId`) REFERENCES `Student` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE `AffiliatedCollege` ADD CONSTRAINT `AffiliatedCollege_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE `AffiliatedCollegePlacement` ADD CONSTRAINT `AffiliatedCollegePlacement_collegeId_fkey` FOREIGN KEY (`collegeId`) REFERENCES `AffiliatedCollege` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- ============================================================================
 -- INITIAL SEED DATA

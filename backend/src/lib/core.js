@@ -187,5 +187,11 @@ export const publicUser = (u) => ({
         id: u.coordinator.id,
         departmentId: u.coordinator.departmentId
       }
+    : null,
+  affiliatedCollege: u.affiliatedCollege
+    ? {
+        id: u.affiliatedCollege.id,
+        name: u.affiliatedCollege.name
+      }
     : null
 });

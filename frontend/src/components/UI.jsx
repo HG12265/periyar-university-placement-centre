@@ -48,6 +48,7 @@ export const icons = {
   students: GraduationCap,
   departments: BookOpen,
   companies: Building2,
+  colleges: Building2,
   coordinators: Users,
   jobs: BriefcaseBusiness,
   approvals: ShieldCheck,
@@ -78,6 +79,7 @@ export const menus = {
     ['approvals', 'Job Approvals', '/admin/job-approvals'],
     ['departments', 'Departments', '/admin/departments'],
     ['coordinators', 'Coordinators', '/admin/coordinators'],
+    ['colleges', 'Affiliated Colleges', '/admin/affiliated-colleges'],
     ['reports', 'Placement Reports', '/admin/reports'],
     ['announcements', 'Announcements', '/admin/announcements']
   ],
@@ -110,6 +112,10 @@ export const menus = {
     ['jobs', 'Job Postings', '/company/dashboard/post-job'],
     ['students', 'Applicants', '/company/dashboard/applicants'],
     ['reports', 'Recruitment Reports', '/company/dashboard/report']
+  ],
+  AFFILIATED_COLLEGE: [
+    ['dashboard', 'Dashboard', '/college/dashboard'],
+    ['students', 'Placed Students', '/college/placements']
   ]
 };
 
@@ -193,21 +199,24 @@ export function DashboardLayout({ children }) {
     UNIVERSITY_ADMIN: 'Placement Administrator',
     DEPARTMENT_COORDINATOR: 'Department Coordinator',
     COMPANY: 'Recruiter Partner',
-    STUDENT: 'Student Candidate'
+    STUDENT: 'Student Candidate',
+    AFFILIATED_COLLEGE: 'Affiliated College'
   };
 
   const roleTaMap = {
     UNIVERSITY_ADMIN: 'வேலைவாய்ப்பு நிர்வாகம்',
     DEPARTMENT_COORDINATOR: 'துறை ஒருங்கிணைப்பாளர்',
     COMPANY: 'கார்ப்பரேட் பார்ட்னர்',
-    STUDENT: 'மாணவர் தளம்'
+    STUDENT: 'மாணவர் தளம்',
+    AFFILIATED_COLLEGE: 'இணைப்புக் கல்லூரி'
   };
 
   const roleClassMap = {
     UNIVERSITY_ADMIN: 'role-admin',
     DEPARTMENT_COORDINATOR: 'role-coordinator',
     COMPANY: 'role-company',
-    STUDENT: 'role-student'
+    STUDENT: 'role-student',
+    AFFILIATED_COLLEGE: 'role-college'
   };
 
   return (

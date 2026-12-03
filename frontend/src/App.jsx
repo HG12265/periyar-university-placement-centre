@@ -34,7 +34,8 @@ import {
   JobApprovals,
   AdminReports,
   AdminAnnouncements,
-  AdminStudents
+  AdminStudents,
+  AdminAffiliatedColleges
 } from './pages/Admin.jsx';
 
 // Department Coordinator Pages
@@ -68,6 +69,12 @@ import {
   CompanyApplicants,
   CompanyReport
 } from './pages/Company.jsx';
+
+// Affiliated College Pages
+import {
+  CollegeDashboard,
+  CollegePlacements
+} from './pages/College.jsx';
 
 /**
  * Route Guard Component
@@ -205,6 +212,10 @@ export default function App() {
         element={protectedRoute('UNIVERSITY_ADMIN', <Coordinators />)}
       />
       <Route
+        path="/admin/affiliated-colleges"
+        element={protectedRoute('UNIVERSITY_ADMIN', <AdminAffiliatedColleges />)}
+      />
+      <Route
         path="/admin/job-approvals"
         element={protectedRoute('UNIVERSITY_ADMIN', <JobApprovals />)}
       />
@@ -331,10 +342,21 @@ export default function App() {
         element={protectedRoute('COMPANY', <CompanyReport />)}
       />
 
+      {/* ---------------- Affiliated College Routes ---------------- */}
+      <Route
+        path="/college/dashboard"
+        element={protectedRoute('AFFILIATED_COLLEGE', <CollegeDashboard />)}
+      />
+      <Route
+        path="/college/placements"
+        element={protectedRoute('AFFILIATED_COLLEGE', <CollegePlacements />)}
+      />
+
       {/* ---------------- Role Root Redirects ---------------- */}
       <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
       <Route path="/coordinator" element={<Navigate to="/coordinator/dashboard" replace />} />
       <Route path="/company" element={<Navigate to="/company/dashboard" replace />} />
+      <Route path="/college" element={<Navigate to="/college/dashboard" replace />} />
 
       {/* ---------------- 404 Not Found ---------------- */}
       <Route

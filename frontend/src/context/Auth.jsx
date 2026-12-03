@@ -36,7 +36,8 @@ export const roleHomes = {
   STUDENT: '/dashboard',
   COMPANY: '/company/dashboard',
   UNIVERSITY_ADMIN: '/admin/dashboard',
-  DEPARTMENT_COORDINATOR: '/coordinator/dashboard'
+  DEPARTMENT_COORDINATOR: '/coordinator/dashboard',
+  AFFILIATED_COLLEGE: '/college/dashboard'
 };
 
 /**

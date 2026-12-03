@@ -14,7 +14,12 @@ import {
   X,
   Filter,
   Printer,
-  AlertCircle
+  AlertCircle,
+  KeyRound,
+  Eye,
+  Mail,
+  Phone,
+  MapPin
 } from 'lucide-react';
 import {
   BarChart,
@@ -50,6 +55,7 @@ import {
   JobAttachment,
   CompanyProfileModal
 } from '../components/UI.jsx';
+import { PlacementDetailModal } from './College.jsx';
 
 const yesNo = [
   { label: 'Active', value: 'ACTIVE' },
@@ -2200,266 +2206,266 @@ export function AdminReports() {
                 )}
               </div>
 
-          {!department ? (
-            <>
-              {/* Department search and filters */}
-              <div className="filter-panel">
-                <div className="filter-pill-row">
-                  {[
-                    { id: 'ALL', label: 'All Departments' },
-                    { id: 'WITH_PLACED', label: 'With Placed Students' },
-                    { id: 'ZERO_PLACED', label: 'Zero Placements' }
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      className={`filter-pill ${deptTab === tab.id ? 'active' : ''}`}
-                      onClick={() => setDeptTab(tab.id)}
-                    >
-                      <span>{tab.label}</span>
-                      <span className="pill-count">{deptTabCounts[tab.id] ?? 0}</span>
-                    </button>
-                  ))}
-                </div>
+              {!department ? (
+                <>
+                  {/* Department search and filters */}
+                  <div className="filter-panel">
+                    <div className="filter-pill-row">
+                      {[
+                        { id: 'ALL', label: 'All Departments' },
+                        { id: 'WITH_PLACED', label: 'With Placed Students' },
+                        { id: 'ZERO_PLACED', label: 'Zero Placements' }
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          className={`filter-pill ${deptTab === tab.id ? 'active' : ''}`}
+                          onClick={() => setDeptTab(tab.id)}
+                        >
+                          <span>{tab.label}</span>
+                          <span className="pill-count">{deptTabCounts[tab.id] ?? 0}</span>
+                        </button>
+                      ))}
+                    </div>
 
-                <div className="filter-inputs-grid">
-                  <div className="filter-search-wrap">
-                    <Search size={15} className="search-icon" />
-                    <input
-                      type="text"
-                      placeholder="Search department name or code..."
-                      value={deptSearch}
-                      onChange={(e) => setDeptSearch(e.target.value)}
-                    />
-                    {deptSearch && (
-                      <button className="filter-search-clear" onClick={() => setDeptSearch('')}>
-                        <X size={14} />
+                    <div className="filter-inputs-grid">
+                      <div className="filter-search-wrap">
+                        <Search size={15} className="search-icon" />
+                        <input
+                          type="text"
+                          placeholder="Search department name or code..."
+                          value={deptSearch}
+                          onChange={(e) => setDeptSearch(e.target.value)}
+                        />
+                        {deptSearch && (
+                          <button className="filter-search-clear" onClick={() => setDeptSearch('')}>
+                            <X size={14} />
+                          </button>
+                        )}
+                      </div>
+
+                      <select
+                        className="filter-dropdown"
+                        value={deptSort}
+                        onChange={(e) => setDeptSort(e.target.value)}
+                      >
+                        <option value="placed_desc">Sort: Most Placed Students</option>
+                        <option value="placed_asc">Sort: Least Placed Students</option>
+                        <option value="name">Sort: Department Name (A–Z)</option>
+                      </select>
+
+                      {isDeptFiltered && (
+                        <button className="filter-reset-action" onClick={resetDeptFilters}>
+                          <RotateCcw size={13} /> Reset Filters
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="filter-meta-bar">
+                      <span>
+                        Showing <strong>{filteredDepts.length}</strong> of <strong>{departments.length}</strong> departments
+                        {isDeptFiltered && ' (filtered)'}
+                      </span>
+                      {isDeptFiltered && <span style={{ color: '#0e7043' }}>✓ Filters Active</span>}
+                    </div>
+                  </div>
+
+                  {filteredDepts.length === 0 ? (
+                    <Card>
+                      <div className="filter-empty-state">
+                        <SlidersHorizontal size={34} style={{ color: '#94a3b8' }} />
+                        <strong>No matching departments found</strong>
+                        <span>No university departments match your current filter criteria.</span>
+                        {isDeptFiltered && (
+                          <div style={{ marginTop: 8 }}>
+                            <Button variant="outline" icon={RotateCcw} onClick={resetDeptFilters}>
+                              Clear Department Filters
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </Card>
+                  ) : (
+                    <div className="item-cards">
+                      {filteredDepts.map((d) => (
+                        <button
+                          key={d.id}
+                          className="item-card"
+                          style={{ textAlign: 'left' }}
+                          onClick={() => {
+                            setDepartment(d);
+                            setProgramme(null);
+                            setYear(null);
+                          }}
+                        >
+                          <GraduationCap color="#167d8d" />
+                          <h3>{d.name}</h3>
+                          <p>{d.placed} placed students</p>
+                          <span className="file-link">
+                            View Programmes <ChevronRight size={17} />
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : !programme ? (
+                <>
+                  {department.programmes?.length > 4 && (
+                    <div style={{ marginBottom: 14 }}>
+                      <div className="filter-search-wrap" style={{ maxWidth: 360 }}>
+                        <Search size={15} className="search-icon" />
+                        <input
+                          type="text"
+                          placeholder={`Search ${department.name} programmes...`}
+                          value={progSearch}
+                          onChange={(e) => setProgSearch(e.target.value)}
+                        />
+                        {progSearch && (
+                          <button className="filter-search-clear" onClick={() => setProgSearch('')}>
+                            <X size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  <div className="item-cards">
+                    {filteredProgrammes.map((pr) => (
+                      <button
+                        key={pr.id}
+                        className="item-card"
+                        style={{ textAlign: 'left' }}
+                        onClick={() => {
+                          setProgramme(pr);
+                          setYear(null);
+                        }}
+                      >
+                        <Building2 color="#167d8d" />
+                        <h3>{pr.name}</h3>
+                        <p>{pr.placed} placed students</p>
+                        <span className="file-link">
+                          View Passing-Out Years <ChevronRight size={17} />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : !year ? (
+                <div className="item-cards">
+                  {!p?.years?.length ? (
+                    <Empty title="No passing-out years with selected students" />
+                  ) : (
+                    p.years.map((y) => (
+                      <button
+                        className="item-card"
+                        key={y}
+                        onClick={() => setYear(y)}
+                      >
+                        <h3>Passing-Out Year: {y}</h3>
+                        <span className="file-link">
+                          View Results <ChevronRight size={17} />
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              ) : null}
+
+              <Card
+                title={
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      width: '100%',
+                      flexWrap: 'wrap',
+                      gap: 10
+                    }}
+                  >
+                    <span>Selected Offers — Detailed Results</span>
+                    <span style={{ fontSize: 13, fontWeight: 500, color: '#64748b' }}>
+                      {filteredOffers.length} {filteredOffers.length === 1 ? 'record' : 'records'}
+                    </span>
+                  </div>
+                }
+              >
+                {/* Filter toolbar for Detailed Offers */}
+                <div className="filter-panel" style={{ margin: '0 0 16px 0' }}>
+                  <div className="filter-inputs-grid">
+                    <div className="filter-search-wrap">
+                      <Search size={15} className="search-icon" />
+                      <input
+                        type="text"
+                        placeholder="Search candidate name, reg no, email, recruiting company, job..."
+                        value={offerSearch}
+                        onChange={(e) => setOfferSearch(e.target.value)}
+                      />
+                      {offerSearch && (
+                        <button className="filter-search-clear" onClick={() => setOfferSearch('')}>
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+
+                    <select
+                      className="filter-dropdown"
+                      value={companyFilter}
+                      onChange={(e) => setCompanyFilter(e.target.value)}
+                    >
+                      <option value="ALL">All Recruiting Companies ({uniqueCompanies.length})</option>
+                      {uniqueCompanies.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      className="filter-dropdown"
+                      value={offerSort}
+                      onChange={(e) => setOfferSort(e.target.value)}
+                    >
+                      <option value="newest">Sort: Selected Date (Newest)</option>
+                      <option value="oldest">Sort: Selected Date (Oldest)</option>
+                      <option value="name">Sort: Student Name (A–Z)</option>
+                      <option value="company">Sort: Company Name (A–Z)</option>
+                      <option value="job">Sort: Job Title (A–Z)</option>
+                    </select>
+
+                    {isOffersFiltered && (
+                      <button className="filter-reset-action" onClick={resetOfferFilters}>
+                        <RotateCcw size={13} /> Reset Filters
                       </button>
                     )}
                   </div>
 
-                  <select
-                    className="filter-dropdown"
-                    value={deptSort}
-                    onChange={(e) => setDeptSort(e.target.value)}
-                  >
-                    <option value="placed_desc">Sort: Most Placed Students</option>
-                    <option value="placed_asc">Sort: Least Placed Students</option>
-                    <option value="name">Sort: Department Name (A–Z)</option>
-                  </select>
-
-                  {isDeptFiltered && (
-                    <button className="filter-reset-action" onClick={resetDeptFilters}>
-                      <RotateCcw size={13} /> Reset Filters
-                    </button>
-                  )}
+                  <div className="filter-meta-bar">
+                    <span>
+                      Showing <strong>{filteredOffers.length}</strong> of <strong>{rawRows.length}</strong> selected offers
+                      {isOffersFiltered && ' (filtered)'}
+                    </span>
+                    {isOffersFiltered && <span style={{ color: '#0e7043' }}>✓ Filters Active</span>}
+                  </div>
                 </div>
 
-                <div className="filter-meta-bar">
-                  <span>
-                    Showing <strong>{filteredDepts.length}</strong> of <strong>{departments.length}</strong> departments
-                    {isDeptFiltered && ' (filtered)'}
-                  </span>
-                  {isDeptFiltered && <span style={{ color: '#0e7043' }}>✓ Filters Active</span>}
-                </div>
-              </div>
-
-              {filteredDepts.length === 0 ? (
-                <Card>
+                {filteredOffers.length === 0 ? (
                   <div className="filter-empty-state">
                     <SlidersHorizontal size={34} style={{ color: '#94a3b8' }} />
-                    <strong>No matching departments found</strong>
-                    <span>No university departments match your current filter criteria.</span>
-                    {isDeptFiltered && (
+                    <strong>No matching placement offers found</strong>
+                    <span>Try adjusting your search keywords or company filter.</span>
+                    {isOffersFiltered && (
                       <div style={{ marginTop: 8 }}>
-                        <Button variant="outline" icon={RotateCcw} onClick={resetDeptFilters}>
-                          Clear Department Filters
+                        <Button variant="outline" icon={RotateCcw} onClick={resetOfferFilters}>
+                          Clear Offers Filter
                         </Button>
                       </div>
                     )}
                   </div>
-                </Card>
-              ) : (
-                <div className="item-cards">
-                  {filteredDepts.map((d) => (
-                    <button
-                      key={d.id}
-                      className="item-card"
-                      style={{ textAlign: 'left' }}
-                      onClick={() => {
-                        setDepartment(d);
-                        setProgramme(null);
-                        setYear(null);
-                      }}
-                    >
-                      <GraduationCap color="#167d8d" />
-                      <h3>{d.name}</h3>
-                      <p>{d.placed} placed students</p>
-                      <span className="file-link">
-                        View Programmes <ChevronRight size={17} />
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : !programme ? (
-            <>
-              {department.programmes?.length > 4 && (
-                <div style={{ marginBottom: 14 }}>
-                  <div className="filter-search-wrap" style={{ maxWidth: 360 }}>
-                    <Search size={15} className="search-icon" />
-                    <input
-                      type="text"
-                      placeholder={`Search ${department.name} programmes...`}
-                      value={progSearch}
-                      onChange={(e) => setProgSearch(e.target.value)}
-                    />
-                    {progSearch && (
-                      <button className="filter-search-clear" onClick={() => setProgSearch('')}>
-                        <X size={14} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-              <div className="item-cards">
-                {filteredProgrammes.map((pr) => (
-                  <button
-                    key={pr.id}
-                    className="item-card"
-                    style={{ textAlign: 'left' }}
-                    onClick={() => {
-                      setProgramme(pr);
-                      setYear(null);
-                    }}
-                  >
-                    <Building2 color="#167d8d" />
-                    <h3>{pr.name}</h3>
-                    <p>{pr.placed} placed students</p>
-                    <span className="file-link">
-                      View Passing-Out Years <ChevronRight size={17} />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : !year ? (
-            <div className="item-cards">
-              {!p?.years?.length ? (
-                <Empty title="No passing-out years with selected students" />
-              ) : (
-                p.years.map((y) => (
-                  <button
-                    className="item-card"
-                    key={y}
-                    onClick={() => setYear(y)}
-                  >
-                    <h3>Passing-Out Year: {y}</h3>
-                    <span className="file-link">
-                      View Results <ChevronRight size={17} />
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          ) : null}
-
-          <Card
-            title={
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  width: '100%',
-                  flexWrap: 'wrap',
-                  gap: 10
-                }}
-              >
-                <span>Selected Offers — Detailed Results</span>
-                <span style={{ fontSize: 13, fontWeight: 500, color: '#64748b' }}>
-                  {filteredOffers.length} {filteredOffers.length === 1 ? 'record' : 'records'}
-                </span>
-              </div>
-            }
-          >
-            {/* Filter toolbar for Detailed Offers */}
-            <div className="filter-panel" style={{ margin: '0 0 16px 0' }}>
-              <div className="filter-inputs-grid">
-                <div className="filter-search-wrap">
-                  <Search size={15} className="search-icon" />
-                  <input
-                    type="text"
-                    placeholder="Search candidate name, reg no, email, recruiting company, job..."
-                    value={offerSearch}
-                    onChange={(e) => setOfferSearch(e.target.value)}
-                  />
-                  {offerSearch && (
-                    <button className="filter-search-clear" onClick={() => setOfferSearch('')}>
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-
-                <select
-                  className="filter-dropdown"
-                  value={companyFilter}
-                  onChange={(e) => setCompanyFilter(e.target.value)}
-                >
-                  <option value="ALL">All Recruiting Companies ({uniqueCompanies.length})</option>
-                  {uniqueCompanies.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  className="filter-dropdown"
-                  value={offerSort}
-                  onChange={(e) => setOfferSort(e.target.value)}
-                >
-                  <option value="newest">Sort: Selected Date (Newest)</option>
-                  <option value="oldest">Sort: Selected Date (Oldest)</option>
-                  <option value="name">Sort: Student Name (A–Z)</option>
-                  <option value="company">Sort: Company Name (A–Z)</option>
-                  <option value="job">Sort: Job Title (A–Z)</option>
-                </select>
-
-                {isOffersFiltered && (
-                  <button className="filter-reset-action" onClick={resetOfferFilters}>
-                    <RotateCcw size={13} /> Reset Filters
-                  </button>
+                ) : (
+                  <DataTable rows={filteredOffers} columns={detailColumns} />
                 )}
-              </div>
-
-              <div className="filter-meta-bar">
-                <span>
-                  Showing <strong>{filteredOffers.length}</strong> of <strong>{rawRows.length}</strong> selected offers
-                  {isOffersFiltered && ' (filtered)'}
-                </span>
-                {isOffersFiltered && <span style={{ color: '#0e7043' }}>✓ Filters Active</span>}
-              </div>
-            </div>
-
-            {filteredOffers.length === 0 ? (
-              <div className="filter-empty-state">
-                <SlidersHorizontal size={34} style={{ color: '#94a3b8' }} />
-                <strong>No matching placement offers found</strong>
-                <span>Try adjusting your search keywords or company filter.</span>
-                {isOffersFiltered && (
-                  <div style={{ marginTop: 8 }}>
-                    <Button variant="outline" icon={RotateCcw} onClick={resetOfferFilters}>
-                      Clear Offers Filter
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <DataTable rows={filteredOffers} columns={detailColumns} />
-            )}
-          </Card>
-          </>
+              </Card>
+            </>
           )}
         </>
       )}
@@ -3740,6 +3746,614 @@ export function AdminStudents() {
           }
         />
       )}
+    </>
+  );
+}
+
+/**
+ * -----------------------------------------------------------------------------
+ * 9. AdminAffiliatedColleges
+ * -----------------------------------------------------------------------------
+ * Create/manage Affiliated College logins and monitor their placed students.
+ */
+export function AdminAffiliatedColleges() {
+  const {
+    data: collegesData,
+    loading: collegesLoading,
+    reload: reloadColleges
+  } = useLoad('/admin/affiliated-colleges');
+  const {
+    data: placementsData,
+    loading: placementsLoading,
+    reload: reloadPlacements
+  } = useLoad('/admin/affiliated-placements');
+
+  const [activeTab, setActiveTab] = useState('MONITOR');
+  const [collegeModal, setCollegeModal] = useState(null);
+  const [resetModal, setResetModal] = useState(null);
+  const [detailRow, setDetailRow] = useState(null);
+
+  // Placed student monitoring filters
+  const [search, setSearch] = useState('');
+  const [collegeFilter, setCollegeFilter] = useState('ALL');
+  const [yearFilter, setYearFilter] = useState('ALL');
+  const [deptFilter, setDeptFilter] = useState('ALL');
+
+  // College login account filters
+  const [collegeSearch, setCollegeSearch] = useState('');
+  const [collegeStatusTab, setCollegeStatusTab] = useState('ALL');
+
+  const { execute, message, error } = useAction();
+
+  const colleges = collegesData || [];
+  const allPlacements = placementsData?.items || [];
+  const years = placementsData?.years || [];
+  const departments = placementsData?.departments || [];
+
+  const filteredColleges = colleges.filter((c) => {
+    const status = c.user?.status || 'ACTIVE';
+    if (collegeStatusTab !== 'ALL' && status !== collegeStatusTab) return false;
+    const q = collegeSearch.trim().toLowerCase();
+    if (!q) return true;
+    return [c.name, c.code, c.city, c.phone, c.user?.email]
+      .filter(Boolean)
+      .some((v) => v.toLowerCase().includes(q));
+  });
+
+  const filteredPlacements = allPlacements.filter((r) => {
+    if (collegeFilter !== 'ALL' && r.collegeId !== collegeFilter) return false;
+    if (yearFilter !== 'ALL' && String(r.passingYear) !== yearFilter) return false;
+    if (deptFilter !== 'ALL' && r.department !== deptFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return [
+      r.college?.name,
+      r.studentName,
+      r.studentEmail,
+      r.studentPhone,
+      r.department,
+      String(r.passingYear),
+      r.companyName,
+      r.companyEmail,
+      r.role,
+      r.package,
+      r.workLocation
+    ]
+      .filter(Boolean)
+      .some((v) => v.toLowerCase().includes(q));
+  });
+
+  const isPlacementFiltered =
+    search.trim() !== '' ||
+    collegeFilter !== 'ALL' ||
+    yearFilter !== 'ALL' ||
+    deptFilter !== 'ALL';
+
+  function resetPlacementFilters() {
+    setSearch('');
+    setCollegeFilter('ALL');
+    setYearFilter('ALL');
+    setDeptFilter('ALL');
+  }
+
+  const exportUrl = () => {
+    const params = new URLSearchParams();
+    if (collegeFilter !== 'ALL') params.set('collegeId', collegeFilter);
+    if (yearFilter !== 'ALL') params.set('passingYear', yearFilter);
+    if (deptFilter !== 'ALL') params.set('department', deptFilter);
+    if (search.trim()) params.set('q', search.trim());
+    const qs = params.toString();
+    return `/admin/affiliated-placements/export${qs ? `?${qs}` : ''}`;
+  };
+
+  const statItems = [
+    {
+      value: colleges.length,
+      label: 'Affiliated Colleges',
+      icon: 'colleges',
+      note: 'Registered institutional logins'
+    },
+    {
+      value: allPlacements.length,
+      label: 'Total Placed Students',
+      icon: 'students',
+      note: 'Reported across affiliated colleges'
+    },
+    {
+      value: placementsData?.stats?.uniqueCompanies ?? 0,
+      label: 'Recruiting Companies',
+      icon: 'companies',
+      note: 'Unique hiring employers'
+    },
+    {
+      value: placementsData?.stats?.reportingColleges ?? 0,
+      label: 'Active Reporting Colleges',
+      icon: 'reports',
+      note: 'Colleges with submitted placements'
+    }
+  ];
+
+  const createCollegeFields = [
+    { name: 'name', label: 'College Name', required: true, placeholder: 'Affiliated college full name' },
+    { name: 'email', label: 'College Mail', type: 'email', required: true, placeholder: 'placement@college.edu.in' },
+    {
+      name: 'password',
+      label: 'Initial Password',
+      type: 'password',
+      required: true,
+      placeholder: 'Minimum 6 characters'
+    },
+    { name: 'code', label: 'College Code (Optional)', placeholder: 'e.g. PU-AC-101' },
+    { name: 'city', label: 'City / District (Optional)', placeholder: 'e.g. Salem, Namakkal' },
+    { name: 'phone', label: 'Contact Phone (Optional)', placeholder: '+91 ...' }
+  ];
+
+  const editCollegeFields = [
+    { name: 'name', label: 'College Name', required: true },
+    { name: 'email', label: 'College Mail', type: 'email', required: true },
+    { name: 'code', label: 'College Code (Optional)' },
+    { name: 'city', label: 'City / District (Optional)' },
+    { name: 'phone', label: 'Contact Phone (Optional)' },
+    { name: 'status', label: 'Account Status', type: 'select', options: yesNo }
+  ];
+
+  const placementColumns = [
+    {
+      key: 'collegeName',
+      label: 'Affiliated College',
+      render: (r) => (
+        <div>
+          <div style={{ fontWeight: 600, color: '#0f172a' }}>{r.college?.name || '—'}</div>
+          <div style={{ fontSize: 12, color: '#64748b' }}>{r.college?.user?.email || '—'}</div>
+        </div>
+      )
+    },
+    {
+      key: 'studentName',
+      label: 'Student',
+      render: (r) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{r.studentName}</div>
+          <div style={{ fontSize: 12, color: '#475569' }}>
+            <Mail size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+            {r.studentEmail}
+          </div>
+          <div style={{ fontSize: 12, color: '#64748b' }}>
+            <Phone size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+            {r.studentPhone}
+          </div>
+        </div>
+      )
+    },
+    {
+      key: 'department',
+      label: 'Dept & Year',
+      render: (r) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{r.department}</div>
+          <div style={{ fontSize: 12, color: '#64748b' }}>Batch {r.passingYear}</div>
+        </div>
+      )
+    },
+    {
+      key: 'companyName',
+      label: 'Company & Mail ID',
+      render: (r) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{r.companyName}</div>
+          <div style={{ fontSize: 12, color: '#475569' }}>{r.companyEmail}</div>
+        </div>
+      )
+    },
+    {
+      key: 'role',
+      label: 'Role & Package',
+      render: (r) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{r.role}</div>
+          <div style={{ fontSize: 12, color: '#0f766e', fontWeight: 600 }}>{r.package}</div>
+        </div>
+      )
+    },
+    {
+      key: 'workLocation',
+      label: 'Work Location',
+      render: (r) => (
+        <div style={{ maxWidth: 200, fontSize: 13 }}>
+          <MapPin size={12} style={{ verticalAlign: 'middle', marginRight: 4, color: '#64748b' }} />
+          {r.workLocation}
+        </div>
+      )
+    },
+    {
+      key: 'id',
+      label: 'Details',
+      render: (r) => (
+        <button className="mini-btn primary" onClick={() => setDetailRow(r)}>
+          <Eye size={13} /> View
+        </button>
+      )
+    }
+  ];
+
+  const collegeColumns = [
+    {
+      key: 'name',
+      label: 'College Name',
+      render: (c) => (
+        <div>
+          <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.name}</div>
+          <div style={{ fontSize: 12, color: '#64748b' }}>
+            {[c.code, c.city].filter(Boolean).join(' • ') || 'Affiliated Institution'}
+          </div>
+        </div>
+      )
+    },
+    {
+      key: 'email',
+      label: 'College Mail',
+      render: (c) => (
+        <div>
+          <div>{c.user?.email || '—'}</div>
+          {c.user?.mustChangePassword && (
+            <span style={{ fontSize: 11.5, color: '#b45309', fontWeight: 600 }}>
+              Pending 1st-login password change
+            </span>
+          )}
+        </div>
+      )
+    },
+    {
+      key: 'placementsCount',
+      label: 'Placed Students',
+      render: (c) => (
+        <button
+          className="mini-btn"
+          style={{ fontWeight: 600 }}
+          onClick={() => {
+            setCollegeFilter(c.id);
+            setActiveTab('MONITOR');
+          }}
+        >
+          {c._count?.placements ?? 0} Records →
+        </button>
+      )
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (c) => <Badge value={c.user?.status || 'ACTIVE'} />
+    },
+    {
+      key: 'id',
+      label: 'Actions',
+      render: (c) => (
+        <div className="mini-actions">
+          <button
+            className="mini-btn primary"
+            onClick={() =>
+              setCollegeModal({
+                id: c.id,
+                name: c.name,
+                email: c.user?.email || '',
+                code: c.code || '',
+                city: c.city || '',
+                phone: c.phone || '',
+                status: c.user?.status || 'ACTIVE'
+              })
+            }
+          >
+            Edit
+          </button>
+          <button
+            className="mini-btn"
+            title="Assign new temporary initial password"
+            onClick={() => setResetModal(c)}
+          >
+            <KeyRound size={13} /> Reset Password
+          </button>
+          <button
+            className="mini-btn danger"
+            onClick={async () => {
+              if (
+                confirm(
+                  `Permanently remove affiliated college "${c.name}", its login (${c.user?.email}), and all its submitted placement records?`
+                )
+              ) {
+                const res = await execute(() =>
+                  api.delete(`/admin/affiliated-colleges/${c.id}`)
+                );
+                if (res) {
+                  reloadColleges();
+                  reloadPlacements();
+                }
+              }
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      )
+    }
+  ];
+
+  const byCollege = placementsData?.byCollege || [];
+  const byYear = placementsData?.byYear || [];
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="Affiliated Institutions Network"
+        title="Affiliated Colleges & Placements"
+        description="Provision college login credentials and monitor placed student records reported across all affiliated colleges."
+        action={
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <ExportButton
+              onClick={() => download(exportUrl(), 'affiliated_colleges_placements.xlsx')}
+            />
+            <Button icon={PlusCircle} onClick={() => setCollegeModal({})}>
+              Create College Login
+            </Button>
+          </div>
+        }
+      />
+
+      <Notice message={message} />
+      <Notice message={error} type="error" />
+
+      <StatGrid items={statItems} />
+
+      <div className="filter-panel" style={{ marginTop: 20 }}>
+        <div className="filter-pill-row">
+          <button
+            className={`filter-pill ${activeTab === 'MONITOR' ? 'active' : ''}`}
+            onClick={() => setActiveTab('MONITOR')}
+          >
+            <span>Monitor Placed Students</span>
+            <span className="pill-count">{allPlacements.length}</span>
+          </button>
+          <button
+            className={`filter-pill ${activeTab === 'COLLEGES' ? 'active' : ''}`}
+            onClick={() => setActiveTab('COLLEGES')}
+          >
+            <span>College Logins</span>
+            <span className="pill-count">{colleges.length}</span>
+          </button>
+        </div>
+
+        {activeTab === 'MONITOR' ? (
+          <>
+            <div className="filter-inputs-grid">
+              <div className="filter-search-wrap">
+                <Search size={15} className="search-icon" />
+                <input
+                  type="text"
+                  placeholder="Search college, student, email, phone, company, role, location..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {search && (
+                  <button className="filter-search-clear" onClick={() => setSearch('')}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <select
+                className="filter-dropdown"
+                value={collegeFilter}
+                onChange={(e) => setCollegeFilter(e.target.value)}
+              >
+                <option value="ALL">All Affiliated Colleges</option>
+                {colleges.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="filter-dropdown"
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+              >
+                <option value="ALL">All Departments</option>
+                {departments.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="filter-dropdown"
+                value={yearFilter}
+                onChange={(e) => setYearFilter(e.target.value)}
+              >
+                <option value="ALL">All Passing Years</option>
+                {years.map((y) => (
+                  <option key={y} value={String(y)}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+
+              {isPlacementFiltered && (
+                <button className="filter-reset-action" onClick={resetPlacementFilters}>
+                  <RotateCcw size={13} /> Reset Filters
+                </button>
+              )}
+            </div>
+
+            <div className="filter-meta-bar">
+              <span>
+                Showing <strong>{filteredPlacements.length}</strong> of{' '}
+                <strong>{allPlacements.length}</strong> placed student records
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="filter-inputs-grid">
+              <div className="filter-search-wrap">
+                <Search size={15} className="search-icon" />
+                <input
+                  type="text"
+                  placeholder="Search college name, email, code, city..."
+                  value={collegeSearch}
+                  onChange={(e) => setCollegeSearch(e.target.value)}
+                />
+                {collegeSearch && (
+                  <button className="filter-search-clear" onClick={() => setCollegeSearch('')}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <select
+                className="filter-dropdown"
+                value={collegeStatusTab}
+                onChange={(e) => setCollegeStatusTab(e.target.value)}
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active Only</option>
+                <option value="DISABLED">Disabled</option>
+              </select>
+            </div>
+          </>
+        )}
+      </div>
+
+      {activeTab === 'MONITOR' ? (
+        <>
+          {(byCollege.length > 0 || byYear.length > 0) && (
+            <div className="split-grid" style={{ marginBottom: 20 }}>
+              <Card title="Placements by Affiliated College">
+                <div style={{ width: '100%', height: 240 }}>
+                  <ResponsiveContainer>
+                    <BarChart data={byCollege.slice(0, 8)} margin={{ top: 10, right: 16, left: 0, bottom: 20 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Bar dataKey="count" name="Placed Students" fill="#132b4b" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+              <Card title="Placements by Passing Year">
+                <div style={{ width: '100%', height: 240 }}>
+                  <ResponsiveContainer>
+                    <BarChart data={byYear} margin={{ top: 10, right: 16, left: 0, bottom: 20 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Bar dataKey="count" name="Placed Students" fill="#0f766e" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+            </div>
+          )}
+
+          {placementsLoading ? (
+            <Loading />
+          ) : filteredPlacements.length === 0 ? (
+            <Card>
+              <Empty
+                icon={GraduationCap}
+                title="No affiliated college placement records match"
+                text="Create an affiliated college login so colleges can submit their placed students, or clear your filters."
+              />
+            </Card>
+          ) : (
+            <Card>
+              <DataTable rows={filteredPlacements} columns={placementColumns} />
+            </Card>
+          )}
+        </>
+      ) : collegesLoading ? (
+        <Loading />
+      ) : filteredColleges.length === 0 ? (
+        <Card>
+          <Empty
+            icon={Building2}
+            title="No affiliated colleges registered"
+            text='Click "Create College Login" with College Name, College Mail, and Initial Password.'
+          />
+        </Card>
+      ) : (
+        <Card>
+          <DataTable rows={filteredColleges} columns={collegeColumns} />
+        </Card>
+      )}
+
+      {collegeModal && (
+        <Modal
+          title={collegeModal.id ? 'Edit Affiliated College' : 'Create Affiliated College Login'}
+          onClose={() => setCollegeModal(null)}
+        >
+          <CrudForm
+            title={
+              collegeModal.id
+                ? `Updating ${collegeModal.name}`
+                : 'College Credentials & Basic Profile'
+            }
+            fields={collegeModal.id ? editCollegeFields : createCollegeFields}
+            initial={collegeModal}
+            submitLabel={collegeModal.id ? 'Save Changes' : 'Create College Login'}
+            onSave={(vals) =>
+              execute(() =>
+                collegeModal.id
+                  ? api.patch(`/admin/affiliated-colleges/${collegeModal.id}`, vals)
+                  : api.post('/admin/affiliated-colleges', vals)
+              )
+            }
+            onClose={(saved) => {
+              setCollegeModal(null);
+              if (saved) {
+                reloadColleges();
+                reloadPlacements();
+              }
+            }}
+          />
+        </Modal>
+      )}
+
+      {resetModal && (
+        <Modal title="Reset Affiliated College Password" onClose={() => setResetModal(null)}>
+          <CrudForm
+            title={`Set temporary initial password for ${resetModal.name}`}
+            fields={[
+              {
+                name: 'password',
+                label: 'New Initial Password',
+                type: 'password',
+                required: true,
+                placeholder: 'Minimum 6 characters'
+              }
+            ]}
+            initial={{ password: '' }}
+            submitLabel="Reset Password"
+            onSave={(vals) =>
+              execute(() =>
+                api.post(`/admin/affiliated-colleges/${resetModal.id}/reset-password`, vals)
+              )
+            }
+            onClose={(saved) => {
+              setResetModal(null);
+              if (saved) reloadColleges();
+            }}
+          />
+        </Modal>
+      )}
+
+      <PlacementDetailModal
+        record={detailRow}
+        showCollege
+        onClose={() => setDetailRow(null)}
+      />
     </>
   );
 }

@@ -24,6 +24,7 @@ import admin from './routes/admin.js';
 import coordinator from './routes/coordinator.js';
 import student from './routes/student.js';
 import company from './routes/company.js';
+import college from './routes/college.js';
 import files from './routes/files.js';
 import common from './routes/common.js';
 import publicRoutes from './routes/public.js';
@@ -113,6 +114,16 @@ apiRouter.use(
   csrf,
   assertPasswordUpdated,
   company
+);
+
+// Affiliated College Routes (Placed Student Reporting & Dashboard)
+apiRouter.use(
+  '/college',
+  requireAuth,
+  roles('AFFILIATED_COLLEGE'),
+  csrf,
+  assertPasswordUpdated,
+  college
 );
 
 // Mount API Router on /placement_api, /api, and root / so all cPanel configurations work seamlessly
