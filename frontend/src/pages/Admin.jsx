@@ -19,7 +19,8 @@ import {
   Eye,
   Mail,
   Phone,
-  MapPin
+  MapPin,
+  Trash2
 } from 'lucide-react';
 import {
   BarChart,
@@ -3848,6 +3849,36 @@ export function AdminAffiliatedColleges() {
     return `/admin/affiliated-placements/export${qs ? `?${qs}` : ''}`;
   };
 
+  async function handleDeleteCollege(college) {
+    const emailLabel = college.email || college.user?.email || '';
+    const msg = `Permanently delete affiliated college "${college.name}"${emailLabel ? ` (${emailLabel})` : ''}, its login account, and all submitted placement records?`;
+    if (!confirm(msg)) return false;
+
+    const res = await execute(() => api.delete(`/admin/affiliated-colleges/${college.id}`));
+    if (res) {
+      if (collegeFilter === college.id) setCollegeFilter('ALL');
+      reloadColleges();
+      reloadPlacements();
+      return true;
+    }
+    return false;
+  }
+
+  async function handleDeletePlacement(row) {
+    if (
+      !confirm(
+        `Remove placed student record for "${row.studentName}" (${row.companyName})?`
+      )
+    ) {
+      return;
+    }
+    const res = await execute(() => api.delete(`/admin/affiliated-placements/${row.id}`));
+    if (res) {
+      reloadPlacements();
+      reloadColleges();
+    }
+  }
+
   const statItems = [
     {
       value: colleges.length,
@@ -3969,11 +4000,20 @@ export function AdminAffiliatedColleges() {
     },
     {
       key: 'id',
-      label: 'Details',
+      label: 'Actions',
       render: (r) => (
-        <button className="mini-btn primary" onClick={() => setDetailRow(r)}>
-          <Eye size={13} /> View
-        </button>
+        <div className="mini-actions">
+          <button className="mini-btn primary" onClick={() => setDetailRow(r)}>
+            <Eye size={13} /> View
+          </button>
+          <button
+            className="mini-btn danger"
+            title="Delete this placed student record"
+            onClick={() => handleDeletePlacement(r)}
+          >
+            <Trash2 size={13} /> Delete
+          </button>
+        </div>
       )
     }
   ];
@@ -4052,27 +4092,14 @@ export function AdminAffiliatedColleges() {
             title="Assign new temporary initial password"
             onClick={() => setResetModal(c)}
           >
-            <KeyRound size={13} /> Reset Password
+            <KeyRound size={13} /> Reset
           </button>
           <button
             className="mini-btn danger"
-            onClick={async () => {
-              if (
-                confirm(
-                  `Permanently remove affiliated college "${c.name}", its login (${c.user?.email}), and all its submitted placement records?`
-                )
-              ) {
-                const res = await execute(() =>
-                  api.delete(`/admin/affiliated-colleges/${c.id}`)
-                );
-                if (res) {
-                  reloadColleges();
-                  reloadPlacements();
-                }
-              }
-            }}
+            title="Permanently delete this affiliated college and its login"
+            onClick={() => handleDeleteCollege(c)}
           >
-            Delete
+            <Trash2 size={13} /> Delete
           </button>
         </div>
       )
@@ -4315,11 +4342,26 @@ export function AdminAffiliatedColleges() {
               setCollegeModal(null);
               if (saved) {
                 setMessage(wasEdit ? 'Affiliated college updated' : 'Affiliated college login created');
+                if (!wasEdit) setActiveTab('COLLEGES');
                 reloadColleges();
                 reloadPlacements();
               }
             }}
           />
+          {collegeModal.id && (
+            <div style={{ marginTop: 20, paddingTop: 15, borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                variant="danger"
+                icon={Trash2}
+                onClick={async () => {
+                  const ok = await handleDeleteCollege(collegeModal);
+                  if (ok) setCollegeModal(null);
+                }}
+              >
+                Permanent Delete College
+              </Button>
+            </div>
+          )}
         </Modal>
       )}
 

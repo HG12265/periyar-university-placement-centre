@@ -1204,17 +1204,26 @@ r.delete(
   '/affiliated-colleges/:id',
   asyncRoute(async (req, res) => {
     const item = await db.affiliatedCollege.findUnique({
-      where: { id: req.params.id }
+      where: { id: req.params.id },
+      include: { user: { select: { email: true } } }
     });
     if (!item) fail(404, 'Affiliated college not found');
 
     await db.$transaction(async (tx) => {
       await tx.affiliatedCollegePlacement.deleteMany({ where: { collegeId: item.id } });
+      await tx.session.deleteMany({ where: { userId: item.userId } });
+      await tx.activationToken.deleteMany({ where: { userId: item.userId } });
+      await tx.resetToken.deleteMany({ where: { userId: item.userId } });
+      await tx.notification.deleteMany({ where: { userId: item.userId } });
+      await tx.announcementRead.deleteMany({ where: { userId: item.userId } });
       await tx.affiliatedCollege.delete({ where: { id: item.id } });
       await tx.user.delete({ where: { id: item.userId } });
     });
 
-    await audit(req.user.id, 'DELETE', 'affiliatedCollege', item.id, { name: item.name });
+    await audit(req.user.id, 'DELETE', 'affiliatedCollege', item.id, {
+      name: item.name,
+      email: item.user?.email
+    });
     res.json({ message: `Affiliated college "${item.name}" and its login removed` });
   })
 );
@@ -1300,6 +1309,23 @@ r.get(
     });
 
     await exportPlacementsWorkbook(res, 'Affiliated_Colleges_Placed_Students', items, true);
+  })
+);
+
+r.delete(
+  '/affiliated-placements/:id',
+  asyncRoute(async (req, res) => {
+    const item = await db.affiliatedCollegePlacement.findUnique({
+      where: { id: req.params.id }
+    });
+    if (!item) fail(404, 'Placed student record not found');
+
+    await db.affiliatedCollegePlacement.delete({ where: { id: item.id } });
+    await audit(req.user.id, 'DELETE', 'affiliatedCollegePlacement', item.id, {
+      studentName: item.studentName,
+      companyName: item.companyName
+    });
+    res.json({ message: `Removed placed student record for "${item.studentName}"` });
   })
 );
 
