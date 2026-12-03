@@ -175,7 +175,7 @@ export function CollegeDashboard() {
   const { data, loading, error, reload } = useLoad('/college/dashboard');
   const [profileModal, setProfileModal] = useState(false);
   const [detailRow, setDetailRow] = useState(null);
-  const { execute, message, error: actionError } = useAction();
+  const { execute, message, setMessage, error: actionError } = useAction();
 
   if (loading) return <Loading />;
   if (error) return <Notice type="error" message={error} />;
@@ -345,10 +345,13 @@ export function CollegeDashboard() {
               city: college.city || '',
               phone: college.phone || ''
             }}
-            onSave={(vals) => execute(() => api.patch('/college/profile', vals))}
+            onSave={(vals) => api.patch('/college/profile', vals)}
             onClose={(saved) => {
               setProfileModal(false);
-              if (saved) reload();
+              if (saved) {
+                setMessage('College contact details updated');
+                reload();
+              }
             }}
           />
         </Modal>
@@ -372,7 +375,7 @@ export function CollegePlacements() {
   const [search, setSearch] = useState('');
   const [yearFilter, setYearFilter] = useState('ALL');
   const [deptFilter, setDeptFilter] = useState('ALL');
-  const { execute, message, error: actionError } = useAction();
+  const { execute, message, setMessage, error: actionError } = useAction();
 
   const items = data?.items || [];
   const years = data?.years || [];
@@ -621,15 +624,17 @@ export function CollegePlacements() {
             initial={modal}
             submitLabel={modal.id ? 'Update Record' : 'Add Placed Student'}
             onSave={(vals) =>
-              execute(() =>
-                modal.id
-                  ? api.patch(`/college/placements/${modal.id}`, vals)
-                  : api.post('/college/placements', vals)
-              )
+              modal.id
+                ? api.patch(`/college/placements/${modal.id}`, vals)
+                : api.post('/college/placements', vals)
             }
             onClose={(saved) => {
+              const wasEdit = Boolean(modal?.id);
               setModal(null);
-              if (saved) reload();
+              if (saved) {
+                setMessage(wasEdit ? 'Placed student record updated' : 'Placed student record added');
+                reload();
+              }
             }}
           />
         </Modal>

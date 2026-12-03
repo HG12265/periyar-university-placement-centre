@@ -3760,11 +3760,13 @@ export function AdminAffiliatedColleges() {
   const {
     data: collegesData,
     loading: collegesLoading,
+    error: collegesError,
     reload: reloadColleges
   } = useLoad('/admin/affiliated-colleges');
   const {
     data: placementsData,
     loading: placementsLoading,
+    error: placementsError,
     reload: reloadPlacements
   } = useLoad('/admin/affiliated-placements');
 
@@ -3783,7 +3785,7 @@ export function AdminAffiliatedColleges() {
   const [collegeSearch, setCollegeSearch] = useState('');
   const [collegeStatusTab, setCollegeStatusTab] = useState('ALL');
 
-  const { execute, message, error } = useAction();
+  const { execute, message, setMessage, error } = useAction();
 
   const colleges = collegesData || [];
   const allPlacements = placementsData?.items || [];
@@ -4099,7 +4101,7 @@ export function AdminAffiliatedColleges() {
       />
 
       <Notice message={message} />
-      <Notice message={error} type="error" />
+      <Notice message={error || collegesError || placementsError} type="error" />
 
       <StatGrid items={statItems} />
 
@@ -4304,15 +4306,15 @@ export function AdminAffiliatedColleges() {
             initial={collegeModal}
             submitLabel={collegeModal.id ? 'Save Changes' : 'Create College Login'}
             onSave={(vals) =>
-              execute(() =>
-                collegeModal.id
-                  ? api.patch(`/admin/affiliated-colleges/${collegeModal.id}`, vals)
-                  : api.post('/admin/affiliated-colleges', vals)
-              )
+              collegeModal.id
+                ? api.patch(`/admin/affiliated-colleges/${collegeModal.id}`, vals)
+                : api.post('/admin/affiliated-colleges', vals)
             }
             onClose={(saved) => {
+              const wasEdit = Boolean(collegeModal?.id);
               setCollegeModal(null);
               if (saved) {
+                setMessage(wasEdit ? 'Affiliated college updated' : 'Affiliated college login created');
                 reloadColleges();
                 reloadPlacements();
               }
@@ -4337,13 +4339,15 @@ export function AdminAffiliatedColleges() {
             initial={{ password: '' }}
             submitLabel="Reset Password"
             onSave={(vals) =>
-              execute(() =>
-                api.post(`/admin/affiliated-colleges/${resetModal.id}/reset-password`, vals)
-              )
+              api.post(`/admin/affiliated-colleges/${resetModal.id}/reset-password`, vals)
             }
             onClose={(saved) => {
+              const targetName = resetModal?.name || 'college';
               setResetModal(null);
-              if (saved) reloadColleges();
+              if (saved) {
+                setMessage(`Password reset for ${targetName}`);
+                reloadColleges();
+              }
             }}
           />
         </Modal>
