@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   PlusCircle,
@@ -20,7 +20,11 @@ import {
   Mail,
   Phone,
   MapPin,
-  Trash2
+  Trash2,
+  Calendar,
+  UserCheck,
+  ArrowLeft,
+  CheckCircle2
 } from 'lucide-react';
 import {
   BarChart,
@@ -49,6 +53,9 @@ import {
   useAction,
   ExportButton,
   DateFmt,
+  formatDateTime,
+  driveTargetLabel,
+  DriveStatusBadge,
   AnnouncementAttachment,
   AnnouncementAttachmentPicker,
   StudentResumeModal,
@@ -4185,6 +4192,715 @@ export function AdminAffiliatedColleges() {
             }}
           />
         </Modal>
+      )}
+    </>
+  );
+}
+
+/**
+ * -----------------------------------------------------------------------------
+ * 10. AdminDriveAttend
+ * -----------------------------------------------------------------------------
+ * Lists all company placement drives and enables manual student attendance
+ * entry by Registration Number lookup.
+ */
+export function AdminDriveAttend() {
+  const { data: drivesData, loading, error: loadError, reload: reloadDrives } = useLoad('/admin/drives');
+  const { execute, message, setMessage, error } = useAction();
+
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [driveSearch, setDriveSearch] = useState('');
+
+  // Selected drive workspace state
+  const [activeDriveId, setActiveDriveId] = useState(null);
+  const [detailData, setDetailData] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  // Manual student registration lookup state
+  const [regQuery, setRegQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [markingId, setMarkingId] = useState(null);
+  const [attendedSearch, setAttendedSearch] = useState('');
+
+  const regInputRef = useRef(null);
+
+  async function loadDriveDetail(driveId) {
+    setDetailLoading(true);
+    try {
+      const res = await api.get(`/admin/drives/${driveId}`);
+      setDetailData(res.data);
+    } catch (err) {
+      await execute(() => Promise.reject(err));
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  function openDrive(driveId) {
+    setActiveDriveId(driveId);
+    setRegQuery('');
+    setSearchResults([]);
+    setAttendedSearch('');
+    loadDriveDetail(driveId);
+  }
+
+  useEffect(() => {
+    if (!activeDriveId) return undefined;
+    const q = regQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await api.get(
+          `/admin/drives/${activeDriveId}/search-student?q=${encodeURIComponent(q)}`
+        );
+        if (!cancelled) setSearchResults(res.data || []);
+      } catch {
+        if (!cancelled) setSearchResults([]);
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeDriveId, regQuery]);
+
+  async function markAttend(student) {
+    setMarkingId(student.id);
+    const res = await execute(() =>
+      api.post(`/admin/drives/${activeDriveId}/attend`, { studentId: student.id })
+    );
+    setMarkingId(null);
+    if (res) {
+      setRegQuery('');
+      setSearchResults([]);
+      await loadDriveDetail(activeDriveId);
+      reloadDrives();
+      setTimeout(() => regInputRef.current?.focus(), 50);
+    }
+  }
+
+  async function handleSearchSubmit(e) {
+    e.preventDefault();
+    const q = regQuery.trim();
+    if (!q || !activeDriveId) return;
+    setSearching(true);
+    try {
+      const res = await api.get(
+        `/admin/drives/${activeDriveId}/search-student?q=${encodeURIComponent(q)}`
+      );
+      const list = res.data || [];
+      setSearchResults(list);
+      const exactUnattended = list.find(
+        (s) => s.registrationNo.toLowerCase() === q.toLowerCase() && !s.alreadyAttended
+      );
+      if (list.length === 1 && !list[0].alreadyAttended) {
+        await markAttend(list[0]);
+      } else if (exactUnattended) {
+        await markAttend(exactUnattended);
+      }
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  // ---------------- Detail Workspace View ----------------
+  if (activeDriveId) {
+    const drive = detailData?.drive;
+    const attendances = detailData?.attendances || [];
+    const filteredAttendances = attendances.filter((a) => {
+      const q = attendedSearch.trim().toLowerCase();
+      if (!q) return true;
+      return [
+        a.student?.registrationNo,
+        a.student?.user?.fullName,
+        a.student?.department?.name,
+        a.student?.programme?.name,
+        a.student?.user?.email
+      ]
+        .filter(Boolean)
+        .some((v) => v.toLowerCase().includes(q));
+    });
+
+    return (
+      <>
+        <PageHeading
+          eyebrow="Manual Drive Attendance"
+          title={drive ? `${drive.company?.name || 'Company'} — ${drive.title}` : 'Drive Attendance'}
+          description={
+            drive
+              ? `Job: ${drive.job?.title || '—'} • ${formatDateTime(drive.driveDate)} • ${drive.venue}`
+              : 'Search students by Registration Number and mark them as Attended.'
+          }
+          action={
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Button
+                variant="outline"
+                icon={ArrowLeft}
+                onClick={() => {
+                  setActiveDriveId(null);
+                  setDetailData(null);
+                  setMessage('');
+                }}
+              >
+                All Scheduled Drives
+              </Button>
+              {drive && (
+                <ExportButton
+                  onClick={() =>
+                    download(
+                      `/admin/drives/${activeDriveId}/attend/export`,
+                      `${drive.company?.name || 'drive'}_attendance.xlsx`
+                    )
+                  }
+                />
+              )}
+            </div>
+          }
+        />
+
+        <Notice message={message} />
+        <Notice message={error} type="error" />
+
+        {detailLoading && !drive ? (
+          <Loading />
+        ) : (
+          <>
+            {drive && (
+              <Card style={{ marginBottom: 20 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 14
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13.5 }}>
+                    <div>
+                      <span className="muted">Target:</span>{' '}
+                      <strong>{driveTargetLabel(drive.job)}</strong>
+                    </div>
+                    <div>
+                      <span className="muted">Venue:</span> <strong>{drive.venue}</strong>
+                    </div>
+                    <div>
+                      <span className="muted">Total Attended:</span>{' '}
+                      <strong style={{ color: '#0f766e', fontSize: 15 }}>
+                        {attendances.length} Students
+                      </strong>
+                    </div>
+                  </div>
+                  <DriveStatusBadge status={drive.status} />
+                </div>
+                {drive.notes && (
+                  <p style={{ marginTop: 10, marginBottom: 0, fontSize: 13, color: '#475569' }}>
+                    <strong>Instructions:</strong> {drive.notes}
+                  </p>
+                )}
+              </Card>
+            )}
+
+            <Card title="Mark Student Attend by Registration Number" style={{ marginBottom: 20 }}>
+              <form onSubmit={handleSearchSubmit}>
+                <div className="filter-inputs-grid" style={{ marginBottom: 12 }}>
+                  <div className="filter-search-wrap" style={{ flex: 1 }}>
+                    <Search size={15} className="search-icon" />
+                    <input
+                      ref={regInputRef}
+                      type="text"
+                      autoFocus
+                      placeholder="Type Student Registration No (e.g. PU24MCA001) or Name and press Enter / click Attend..."
+                      value={regQuery}
+                      onChange={(e) => setRegQuery(e.target.value)}
+                    />
+                    {regQuery && (
+                      <button
+                        type="button"
+                        className="filter-search-clear"
+                        onClick={() => {
+                          setRegQuery('');
+                          setSearchResults([]);
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <Button type="submit" icon={Search} disabled={searching || !regQuery.trim()}>
+                    {searching ? 'Searching...' : 'Find Student'}
+                  </Button>
+                </div>
+              </form>
+
+              {!regQuery.trim() ? (
+                <div style={{ fontSize: 13, color: '#64748b' }}>
+                  Enter a student&apos;s Registration Number above. If an exact registration number matches, pressing <strong>Enter</strong> immediately marks them as Attended.
+                </div>
+              ) : searching ? (
+                <div style={{ fontSize: 13, color: '#475569', padding: '10px 0' }}>
+                  Searching matching students...
+                </div>
+              ) : searchResults.length === 0 ? (
+                <div
+                  style={{
+                    padding: 16,
+                    borderRadius: 10,
+                    background: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#991b1b',
+                    fontSize: 13.5
+                  }}
+                >
+                  No registered student found matching &ldquo;{regQuery.trim()}&rdquo;.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {searchResults.map((s) => (
+                    <div
+                      key={s.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        padding: '12px 14px',
+                        borderRadius: 12,
+                        border: '1px solid #e2e8f0',
+                        background: s.alreadyAttended ? '#f0fdf4' : '#ffffff'
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              fontWeight: 700,
+                              fontSize: 12.5,
+                              padding: '2px 8px',
+                              borderRadius: 6,
+                              background: '#0f172a',
+                              color: '#ffffff'
+                            }}
+                          >
+                            {s.registrationNo}
+                          </span>
+                          <strong style={{ fontSize: 15, color: '#0f172a' }}>
+                            {s.user?.fullName || '—'}
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: 11.5,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              fontWeight: 600,
+                              background: s.applied ? '#ecfdf5' : '#fffbeb',
+                              color: s.applied ? '#065f46' : '#b45309',
+                              border: `1px solid ${s.applied ? '#a7f3d0' : '#fde68a'}`
+                            }}
+                          >
+                            {s.applied ? `Applied (${s.applicationStatus})` : 'Walk-in (Not Applied)'}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 11.5,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              fontWeight: 600,
+                              background: s.eligible ? '#eff6ff' : '#f1f5f9',
+                              color: s.eligible ? '#1d4ed8' : '#475569'
+                            }}
+                          >
+                            {s.eligible ? 'Eligible' : 'Other Dept / Batch'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12.5, color: '#475569', marginTop: 4 }}>
+                          {s.department?.name || '—'} • {s.programme?.name || '—'} • Batch{' '}
+                          {s.passingYear} • {s.user?.email || '—'}
+                          {s.phone ? ` • ${s.phone}` : ''}
+                        </div>
+                      </div>
+
+                      <div>
+                        {s.alreadyAttended ? (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              padding: '6px 12px',
+                              borderRadius: 999,
+                              background: '#dcfce7',
+                              color: '#166534',
+                              fontWeight: 700,
+                              fontSize: 12.5
+                            }}
+                          >
+                            <CheckCircle2 size={15} /> Attended
+                          </span>
+                        ) : (
+                          <Button
+                            icon={UserCheck}
+                            disabled={markingId === s.id || drive?.status === 'CANCELLED'}
+                            onClick={() => markAttend(s)}
+                          >
+                            {markingId === s.id ? 'Marking...' : 'Attend'}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card title={`Attended Students List (${attendances.length})`}>
+              {attendances.length > 0 && (
+                <div className="filter-inputs-grid" style={{ marginBottom: 14 }}>
+                  <div className="filter-search-wrap">
+                    <Search size={15} className="search-icon" />
+                    <input
+                      type="text"
+                      placeholder="Filter attended students by Reg No, name, department..."
+                      value={attendedSearch}
+                      onChange={(e) => setAttendedSearch(e.target.value)}
+                    />
+                    {attendedSearch && (
+                      <button
+                        className="filter-search-clear"
+                        onClick={() => setAttendedSearch('')}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {filteredAttendances.length === 0 ? (
+                <Empty
+                  icon={UserCheck}
+                  title={
+                    attendances.length === 0
+                      ? 'No students marked attended yet'
+                      : 'No matching attended students'
+                  }
+                  text={
+                    attendances.length === 0
+                      ? 'Search a student registration number above and click "Attend" to add participants.'
+                      : 'Clear your filter text to view all attended students.'
+                  }
+                />
+              ) : (
+                <DataTable
+                  rows={filteredAttendances}
+                  columns={[
+                    {
+                      key: 'regNo',
+                      label: 'Reg. No',
+                      render: (a) => (
+                        <strong style={{ color: '#0f172a' }}>
+                          {a.student?.registrationNo || '—'}
+                        </strong>
+                      )
+                    },
+                    {
+                      key: 'student',
+                      label: 'Student',
+                      render: (a) => (
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{a.student?.user?.fullName || '—'}</div>
+                          <div style={{ fontSize: 12, color: '#64748b' }}>
+                            {a.student?.user?.email || '—'}
+                            {a.student?.phone ? ` • ${a.student.phone}` : ''}
+                          </div>
+                        </div>
+                      )
+                    },
+                    {
+                      key: 'department',
+                      label: 'Dept & Programme',
+                      render: (a) => (
+                        <div>
+                          <div style={{ fontWeight: 600 }}>
+                            {a.student?.department?.name || '—'}
+                          </div>
+                          <div style={{ fontSize: 12, color: '#64748b' }}>
+                            {a.student?.programme?.name || '—'} • Batch {a.student?.passingYear || '—'}
+                          </div>
+                        </div>
+                      )
+                    },
+                    {
+                      key: 'applied',
+                      label: 'Job Application',
+                      render: (a) => (
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontWeight: 600,
+                            background: a.applied ? '#ecfdf5' : '#fffbeb',
+                            color: a.applied ? '#065f46' : '#b45309',
+                            border: `1px solid ${a.applied ? '#a7f3d0' : '#fde68a'}`
+                          }}
+                        >
+                          {a.applied ? `Applied (${a.applicationStatus})` : 'Walk-in (Not Applied)'}
+                        </span>
+                      )
+                    },
+                    {
+                      key: 'attendedAt',
+                      label: 'Marked At',
+                      render: (a) => formatDateTime(a.attendedAt)
+                    },
+                    {
+                      key: 'id',
+                      label: 'Action',
+                      render: (a) => (
+                        <button
+                          className="mini-btn danger"
+                          onClick={async () => {
+                            if (
+                              confirm(
+                                `Remove "${a.student?.user?.fullName || a.student?.registrationNo}" from attendance?`
+                              )
+                            ) {
+                              const res = await execute(() =>
+                                api.delete(`/admin/drives/${activeDriveId}/attend/${a.studentId}`)
+                              );
+                              if (res) {
+                                await loadDriveDetail(activeDriveId);
+                                reloadDrives();
+                              }
+                            }
+                          }}
+                        >
+                          <Trash2 size={13} /> Remove
+                        </button>
+                      )
+                    }
+                  ]}
+                />
+              )}
+            </Card>
+          </>
+        )}
+      </>
+    );
+  }
+
+  // ---------------- Drives List Master View ----------------
+  const drives = drivesData || [];
+  const tabCounts = {
+    ALL: drives.length,
+    SCHEDULED: drives.filter((d) => d.status === 'SCHEDULED').length,
+    COMPLETED: drives.filter((d) => d.status === 'COMPLETED').length,
+    CANCELLED: drives.filter((d) => d.status === 'CANCELLED').length
+  };
+
+  const filteredDrives = drives.filter((d) => {
+    if (statusFilter !== 'ALL' && d.status !== statusFilter) return false;
+    const q = driveSearch.trim().toLowerCase();
+    if (!q) return true;
+    return [d.company?.name, d.job?.title, d.title, d.venue]
+      .filter(Boolean)
+      .some((v) => v.toLowerCase().includes(q));
+  });
+
+  const totalAttendedAll = drives.reduce((s, d) => s + (d._count?.attendances || 0), 0);
+
+  const statItems = [
+    { value: drives.length, label: 'Total Drives', icon: 'attend', note: 'Scheduled by companies' },
+    { value: tabCounts.SCHEDULED, label: 'Scheduled', icon: 'approvals', note: 'Active upcoming drives' },
+    { value: tabCounts.COMPLETED, label: 'Completed', icon: 'jobs', note: 'Finished campus drives' },
+    {
+      value: totalAttendedAll,
+      label: 'Total Attendances',
+      icon: 'students',
+      note: 'Marked across all drives'
+    }
+  ];
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="Campus Drive Attendance"
+        title="Drive Attend"
+        description="Select a company-scheduled placement drive to search students by Registration Number and manually mark who attended."
+      />
+
+      <Notice message={message} />
+      <Notice message={error || loadError} type="error" />
+
+      <StatGrid items={statItems} />
+
+      <div className="filter-panel" style={{ marginTop: 20 }}>
+        <div className="filter-pill-row">
+          {[
+            { id: 'ALL', label: 'All Drives' },
+            { id: 'SCHEDULED', label: 'Scheduled' },
+            { id: 'COMPLETED', label: 'Completed' },
+            { id: 'CANCELLED', label: 'Cancelled' }
+          ].map((t) => (
+            <button
+              key={t.id}
+              className={`filter-pill ${statusFilter === t.id ? 'active' : ''}`}
+              onClick={() => setStatusFilter(t.id)}
+            >
+              <span>{t.label}</span>
+              <span className="pill-count">{tabCounts[t.id] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="filter-inputs-grid">
+          <div className="filter-search-wrap">
+            <Search size={15} className="search-icon" />
+            <input
+              type="text"
+              placeholder="Search by company, job role, drive title, or venue..."
+              value={driveSearch}
+              onChange={(e) => setDriveSearch(e.target.value)}
+            />
+            {driveSearch && (
+              <button className="filter-search-clear" onClick={() => setDriveSearch('')}>
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {(driveSearch || statusFilter !== 'ALL') && (
+            <button
+              className="filter-reset-action"
+              onClick={() => {
+                setDriveSearch('');
+                setStatusFilter('ALL');
+              }}
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          )}
+        </div>
+
+        <div className="filter-meta-bar">
+          <span>
+            Showing <strong>{filteredDrives.length}</strong> of <strong>{drives.length}</strong>{' '}
+            placement drives
+          </span>
+        </div>
+      </div>
+
+      {loading ? (
+        <Loading />
+      ) : filteredDrives.length === 0 ? (
+        <Card>
+          <Empty
+            icon={Calendar}
+            title={drives.length === 0 ? 'No placement drives scheduled yet' : 'No matching drives'}
+            text={
+              drives.length === 0
+                ? 'When companies schedule a drive from Create Drive on their approved job postings, it appears here.'
+                : 'Try clearing your search or status filter.'
+            }
+          />
+        </Card>
+      ) : (
+        <Card>
+          <DataTable
+            rows={filteredDrives}
+            onRowClick={(d) => openDrive(d.id)}
+            columns={[
+              {
+                key: 'company',
+                label: 'Company & Drive',
+                render: (d) => (
+                  <div>
+                    <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                      {d.company?.name || '—'}
+                    </div>
+                    <div style={{ fontSize: 13, color: '#334155', fontWeight: 500 }}>
+                      {d.title}
+                    </div>
+                  </div>
+                )
+              },
+              {
+                key: 'job',
+                label: 'Job Role & Eligible Depts',
+                render: (d) => (
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{d.job?.title || '—'}</div>
+                    <div style={{ fontSize: 12, color: '#64748b' }}>
+                      {driveTargetLabel(d.job)}
+                    </div>
+                  </div>
+                )
+              },
+              {
+                key: 'driveDate',
+                label: 'Date & Time',
+                render: (d) => (
+                  <span style={{ fontWeight: 600, color: '#102a43' }}>
+                    {formatDateTime(d.driveDate)}
+                  </span>
+                )
+              },
+              { key: 'venue', label: 'Venue' },
+              {
+                key: 'status',
+                label: 'Status',
+                render: (d) => <DriveStatusBadge status={d.status} />
+              },
+              {
+                key: 'attended',
+                label: 'Attended',
+                render: (d) => (
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      padding: '3px 9px',
+                      borderRadius: 999,
+                      background: '#f0fdf4',
+                      color: '#065f46',
+                      border: '1px solid #a7f3d0'
+                    }}
+                  >
+                    {d._count?.attendances ?? 0} Students
+                  </span>
+                )
+              },
+              {
+                key: 'id',
+                label: 'Action',
+                render: (d) => (
+                  <button
+                    className="mini-btn primary"
+                    style={{ fontWeight: 600 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openDrive(d.id);
+                    }}
+                  >
+                    <UserCheck size={13} /> Open Attendance
+                  </button>
+                )
+              }
+            ]}
+          />
+        </Card>
       )}
     </>
   );

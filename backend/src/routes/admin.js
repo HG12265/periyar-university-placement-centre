@@ -51,6 +51,7 @@ import {
 } from '../lib/excel.js';
 import { buildInstitutionalAnalytics } from '../lib/analytics.js';
 import { exportCollegesWorkbook } from '../lib/affiliated.js';
+import { driveInclude, exportDriveAttendanceWorkbook } from '../lib/drives.js';
 
 const r = Router();
 
@@ -412,6 +413,7 @@ r.delete(
         await tx.jobDepartment.deleteMany({ where: { jobId: { in: jobIds } } });
         await tx.jobProgramme.deleteMany({ where: { jobId: { in: jobIds } } });
         await tx.jobYear.deleteMany({ where: { jobId: { in: jobIds } } });
+        await tx.placementDrive.deleteMany({ where: { companyId: item.id } });
         await tx.job.deleteMany({ where: { id: { in: jobIds } } });
       }
 
@@ -607,6 +609,7 @@ r.delete(
       await tx.jobDepartment.deleteMany({ where: { jobId: job.id } });
       await tx.jobProgramme.deleteMany({ where: { jobId: job.id } });
       await tx.jobYear.deleteMany({ where: { jobId: job.id } });
+      await tx.placementDrive.deleteMany({ where: { jobId: job.id } });
       await tx.job.delete({ where: { id: job.id } });
     });
 
@@ -796,6 +799,7 @@ r.delete(
       await tx.experience.deleteMany({ where: { studentId: student.id } });
       await tx.certificate.deleteMany({ where: { studentId: student.id } });
       await tx.resume.deleteMany({ where: { studentId: student.id } });
+      await tx.driveAttendance.deleteMany({ where: { studentId: student.id } });
       await tx.fileAsset.deleteMany({
         where: { OR: [{ ownerType: 'STUDENT' }, { ownerId: student.id }] }
       });
@@ -1248,6 +1252,257 @@ r.delete(
       email: item.user?.email
     });
     res.json({ message: `Affiliated college "${item.name}" and its login removed` });
+  })
+);
+
+// ----------------------------------------------------------------------------
+// 11. PLACEMENT DRIVES & ADMIN MANUAL ATTENDANCE (DRIVE ATTEND)
+// ----------------------------------------------------------------------------
+const attendanceRowsForDrive = async (drive) => {
+  const [attendances, apps] = await Promise.all([
+    db.driveAttendance.findMany({
+      where: { driveId: drive.id },
+      include: {
+        student: {
+          include: {
+            user: { select: { fullName: true, email: true, status: true } },
+            department: true,
+            programme: true
+          }
+        }
+      },
+      orderBy: { attendedAt: 'desc' }
+    }),
+    db.application.findMany({
+      where: { jobId: drive.jobId },
+      select: { studentId: true, status: true }
+    })
+  ]);
+
+  const appMap = new Map(apps.map((a) => [a.studentId, a.status]));
+  return attendances.map((a) => ({
+    ...a,
+    applied: appMap.has(a.studentId),
+    applicationStatus: appMap.get(a.studentId) || null
+  }));
+};
+
+r.get(
+  '/drives',
+  asyncRoute(async (req, res) => {
+    const drives = await db.placementDrive.findMany({
+      include: driveInclude,
+      orderBy: [{ driveDate: 'desc' }, { createdAt: 'desc' }]
+    });
+    res.json(drives);
+  })
+);
+
+r.get(
+  '/drives/:id',
+  asyncRoute(async (req, res) => {
+    const drive = await db.placementDrive.findUnique({
+      where: { id: req.params.id },
+      include: driveInclude
+    });
+    if (!drive) fail(404, 'Placement drive not found');
+
+    const attendances = await attendanceRowsForDrive(drive);
+    res.json({ drive, attendances });
+  })
+);
+
+r.get(
+  '/drives/:id/search-student',
+  asyncRoute(async (req, res) => {
+    const drive = await db.placementDrive.findUnique({
+      where: { id: req.params.id },
+      include: {
+        job: {
+          include: {
+            departments: true,
+            programmes: true,
+            years: true
+          }
+        }
+      }
+    });
+    if (!drive) fail(404, 'Placement drive not found');
+
+    const q = cleaned(req.query.q, 80);
+    if (!q) {
+      res.json([]);
+      return;
+    }
+
+    const students = await db.student.findMany({
+      where: {
+        OR: [
+          { registrationNo: { contains: q } },
+          { user: { fullName: { contains: q } } }
+        ]
+      },
+      include: {
+        user: { select: { fullName: true, email: true, status: true } },
+        department: true,
+        programme: true
+      },
+      take: 15,
+      orderBy: { registrationNo: 'asc' }
+    });
+
+    if (students.length === 0) {
+      res.json([]);
+      return;
+    }
+
+    const studentIds = students.map((s) => s.id);
+    const [existingAtt, existingApps] = await Promise.all([
+      db.driveAttendance.findMany({
+        where: { driveId: drive.id, studentId: { in: studentIds } },
+        select: { studentId: true, attendedAt: true }
+      }),
+      db.application.findMany({
+        where: { jobId: drive.jobId, studentId: { in: studentIds } },
+        select: { studentId: true, status: true }
+      })
+    ]);
+
+    const attMap = new Map(existingAtt.map((a) => [a.studentId, a.attendedAt]));
+    const appMap = new Map(existingApps.map((a) => [a.studentId, a.status]));
+    const lowerQ = q.toLowerCase();
+
+    const deptIds = new Set((drive.job?.departments || []).map((d) => d.departmentId));
+    const progIds = new Set((drive.job?.programmes || []).map((p) => p.programmeId));
+    const years = new Set((drive.job?.years || []).map((y) => y.year));
+
+    const results = students
+      .map((s) => {
+        const eligible =
+          (deptIds.size === 0 || deptIds.has(s.departmentId)) &&
+          (progIds.size === 0 || progIds.has(s.programmeId)) &&
+          (years.size === 0 || years.has(s.passingYear));
+        return {
+          ...s,
+          alreadyAttended: attMap.has(s.id),
+          attendedAt: attMap.get(s.id) || null,
+          applied: appMap.has(s.id),
+          applicationStatus: appMap.get(s.id) || null,
+          eligible
+        };
+      })
+      .sort((a, b) => {
+        const aExact = a.registrationNo.toLowerCase() === lowerQ ? 0 : 1;
+        const bExact = b.registrationNo.toLowerCase() === lowerQ ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        const aStarts = a.registrationNo.toLowerCase().startsWith(lowerQ) ? 0 : 1;
+        const bStarts = b.registrationNo.toLowerCase().startsWith(lowerQ) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+        return a.registrationNo.localeCompare(b.registrationNo);
+      });
+
+    res.json(results);
+  })
+);
+
+r.post(
+  '/drives/:id/attend',
+  asyncRoute(async (req, res) => {
+    const drive = await db.placementDrive.findUnique({
+      where: { id: req.params.id },
+      include: { company: { select: { name: true } }, job: { select: { title: true } } }
+    });
+    if (!drive) fail(404, 'Placement drive not found');
+    if (drive.status === 'CANCELLED') {
+      fail(409, 'Cannot mark attendance for a cancelled drive');
+    }
+
+    const studentId = cleaned(req.body.studentId, 36);
+    const regNo = cleaned(req.body.registrationNo, 50);
+
+    if (!studentId && !regNo) {
+      fail(400, 'Select a student or enter registration number');
+    }
+
+    const student = studentId
+      ? await db.student.findUnique({
+          where: { id: studentId },
+          include: { user: { select: { fullName: true } } }
+        })
+      : await db.student.findUnique({
+          where: { registrationNo: regNo },
+          include: { user: { select: { fullName: true } } }
+        });
+
+    if (!student) fail(404, 'Student not found');
+
+    const existing = await db.driveAttendance.findUnique({
+      where: { driveId_studentId: { driveId: drive.id, studentId: student.id } }
+    });
+    if (existing) {
+      fail(409, `${student.user?.fullName || student.registrationNo} is already marked as Attended`);
+    }
+
+    const created = await db.driveAttendance.create({
+      data: {
+        driveId: drive.id,
+        studentId: student.id,
+        markedByUserId: req.user.id,
+        notes: cleaned(req.body.notes, 500) || null
+      }
+    });
+
+    await audit(req.user.id, 'MARK_DRIVE_ATTEND', 'placementDrive', drive.id, {
+      studentId: student.id,
+      registrationNo: student.registrationNo
+    });
+
+    res.status(201).json({
+      message: `${student.user?.fullName || 'Student'} (${student.registrationNo}) marked as Attended`,
+      attendance: created
+    });
+  })
+);
+
+r.delete(
+  '/drives/:id/attend/:studentId',
+  asyncRoute(async (req, res) => {
+    const existing = await db.driveAttendance.findUnique({
+      where: {
+        driveId_studentId: {
+          driveId: req.params.id,
+          studentId: req.params.studentId
+        }
+      },
+      include: {
+        student: { select: { registrationNo: true, user: { select: { fullName: true } } } }
+      }
+    });
+    if (!existing) fail(404, 'Attendance record not found');
+
+    await db.driveAttendance.delete({ where: { id: existing.id } });
+    await audit(req.user.id, 'REMOVE_DRIVE_ATTEND', 'placementDrive', req.params.id, {
+      studentId: req.params.studentId,
+      registrationNo: existing.student?.registrationNo
+    });
+
+    res.json({
+      message: `Removed "${existing.student?.user?.fullName || existing.student?.registrationNo}" from drive attendance`
+    });
+  })
+);
+
+r.get(
+  '/drives/:id/attend/export',
+  asyncRoute(async (req, res) => {
+    const drive = await db.placementDrive.findUnique({
+      where: { id: req.params.id },
+      include: driveInclude
+    });
+    if (!drive) fail(404, 'Placement drive not found');
+
+    const rows = await attendanceRowsForDrive(drive);
+    await exportDriveAttendanceWorkbook(res, drive, rows);
   })
 );
 

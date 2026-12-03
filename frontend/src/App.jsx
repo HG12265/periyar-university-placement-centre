@@ -35,7 +35,8 @@ import {
   AdminReports,
   AdminAnnouncements,
   AdminStudents,
-  AdminAffiliatedColleges
+  AdminAffiliatedColleges,
+  AdminDriveAttend
 } from './pages/Admin.jsx';
 
 // Department Coordinator Pages
@@ -66,6 +67,7 @@ import {
   CompanyDashboard,
   CompanyProfile,
   CompanyJobs,
+  CompanyDrives,
   CompanyApplicants,
   CompanyReport
 } from './pages/Company.jsx';
@@ -217,6 +219,10 @@ export default function App() {
         element={protectedRoute('UNIVERSITY_ADMIN', <JobApprovals />)}
       />
       <Route
+        path="/admin/drive-attend"
+        element={protectedRoute('UNIVERSITY_ADMIN', <AdminDriveAttend />)}
+      />
+      <Route
         path="/admin/reports"
         element={protectedRoute('UNIVERSITY_ADMIN', <AdminReports />)}
       />
@@ -329,6 +335,10 @@ export default function App() {
       <Route
         path="/company/dashboard/post-job"
         element={protectedRoute('COMPANY', <CompanyJobs />)}
+      />
+      <Route
+        path="/company/dashboard/create-drive"
+        element={protectedRoute('COMPANY', <CompanyDrives />)}
       />
       <Route
         path="/company/dashboard/applicants"

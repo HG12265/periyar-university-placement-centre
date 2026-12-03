@@ -48,6 +48,12 @@ enum AnnouncementAudience {
   BOTH
 }
 
+enum DriveStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
 model User {
   id String @id @default(uuid()) @db.VarChar(36)
   email String @unique @db.VarChar(191)
@@ -156,6 +162,7 @@ model Student {
   certificates Certificate[]
   resumes Resume[]
   applications Application[]
+  attendances DriveAttendance[]
   @@index([departmentId, programmeId, passingYear])
 }
 model Education {
@@ -259,6 +266,7 @@ model Company {
   logoFileId String? @db.VarChar(36)
   user User @relation(fields: [userId], references: [id])
   jobs Job[]
+  drives PlacementDrive[]
 }
 model Job {
   id String @id @default(uuid()) @db.VarChar(36)
@@ -290,6 +298,7 @@ model Job {
   programmes JobProgramme[]
   years JobYear[]
   applications Application[]
+  drives PlacementDrive[]
   @@index([approval, active, deadline])
   @@index([companyId, archived])
 }
@@ -436,4 +445,36 @@ model AffiliatedCollege {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PlacementDrive {
+  id String @id @default(uuid()) @db.VarChar(36)
+  jobId String @db.VarChar(36)
+  companyId String @db.VarChar(36)
+  title String @db.VarChar(191)
+  driveDate DateTime
+  venue String @db.VarChar(255)
+  notes String? @db.Text
+  status DriveStatus @default(SCHEDULED)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attendances DriveAttendance[]
+  @@index([companyId, driveDate])
+  @@index([jobId])
+  @@index([status, driveDate])
+}
+
+model DriveAttendance {
+  id String @id @default(uuid()) @db.VarChar(36)
+  driveId String @db.VarChar(36)
+  studentId String @db.VarChar(36)
+  markedByUserId String? @db.VarChar(36)
+  attendedAt DateTime @default(now())
+  notes String? @db.VarChar(500)
+  drive PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  @@unique([driveId, studentId])
+  @@index([studentId])
 }

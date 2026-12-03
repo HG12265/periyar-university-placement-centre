@@ -486,6 +486,43 @@ CREATE TABLE `AffiliatedCollege` (
   UNIQUE KEY `AffiliatedCollege_userId_key` (`userId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ----------------------------------------------------------------------------
+-- 29. Table structure for table `PlacementDrive`
+-- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `PlacementDrive`;
+CREATE TABLE `PlacementDrive` (
+  `id` VARCHAR(36) NOT NULL,
+  `jobId` VARCHAR(36) NOT NULL,
+  `companyId` VARCHAR(36) NOT NULL,
+  `title` VARCHAR(191) NOT NULL,
+  `driveDate` DATETIME(3) NOT NULL,
+  `venue` VARCHAR(255) NOT NULL,
+  `notes` TEXT NULL,
+  `status` ENUM('SCHEDULED','COMPLETED','CANCELLED') NOT NULL DEFAULT 'SCHEDULED',
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  INDEX `PlacementDrive_companyId_driveDate_idx` (`companyId`,`driveDate`),
+  INDEX `PlacementDrive_jobId_idx` (`jobId`),
+  INDEX `PlacementDrive_status_driveDate_idx` (`status`,`driveDate`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- 30. Table structure for table `DriveAttendance`
+-- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `DriveAttendance`;
+CREATE TABLE `DriveAttendance` (
+  `id` VARCHAR(36) NOT NULL,
+  `driveId` VARCHAR(36) NOT NULL,
+  `studentId` VARCHAR(36) NOT NULL,
+  `markedByUserId` VARCHAR(36) NULL,
+  `attendedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `notes` VARCHAR(500) NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `DriveAttendance_driveId_studentId_key` (`driveId`,`studentId`),
+  INDEX `DriveAttendance_studentId_idx` (`studentId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ============================================================================
 -- FOREIGN KEY CONSTRAINTS
 -- ============================================================================
@@ -559,6 +596,14 @@ ALTER TABLE AnnouncementDepartment ADD CONSTRAINT AnnouncementDepartment_departm
 ALTER TABLE `StudentBacklog` ADD CONSTRAINT `StudentBacklog_studentId_fkey` FOREIGN KEY (`studentId`) REFERENCES `Student` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 ALTER TABLE `AffiliatedCollege` ADD CONSTRAINT `AffiliatedCollege_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE `PlacementDrive` ADD CONSTRAINT `PlacementDrive_jobId_fkey` FOREIGN KEY (`jobId`) REFERENCES `Job` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE `PlacementDrive` ADD CONSTRAINT `PlacementDrive_companyId_fkey` FOREIGN KEY (`companyId`) REFERENCES `Company` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE `DriveAttendance` ADD CONSTRAINT `DriveAttendance_driveId_fkey` FOREIGN KEY (`driveId`) REFERENCES `PlacementDrive` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE `DriveAttendance` ADD CONSTRAINT `DriveAttendance_studentId_fkey` FOREIGN KEY (`studentId`) REFERENCES `Student` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- ============================================================================
 -- INITIAL SEED DATA

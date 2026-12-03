@@ -54,7 +54,9 @@ import {
   AlertCircle,
   Check,
   Upload,
-  Trash2
+  Trash2,
+  Pencil,
+  Eye
 } from 'lucide-react';
 import { api, download, fileUrl, errorText } from '../context/Auth.jsx';
 import {
@@ -73,6 +75,10 @@ import {
   useAction,
   FileUpload,
   DateFmt,
+  formatDateTime,
+  toLocalDateTimeInput,
+  driveTargetLabel,
+  DriveStatusBadge,
   ExportButton,
   downloadResumePdf,
   JobAttachment,
@@ -553,7 +559,7 @@ function JobForm({ job, onClose, departments = [] }) {
       const progs = (d.programmes || []).filter((p) =>
         progSearch.trim()
           ? p.name.toLowerCase().includes(progSearch.toLowerCase()) ||
-            (p.code && p.code.toLowerCase().includes(progSearch.toLowerCase()))
+          (p.code && p.code.toLowerCase().includes(progSearch.toLowerCase()))
           : true
       );
       return { ...d, programmes: progs };
@@ -1322,10 +1328,10 @@ function JobForm({ job, onClose, departments = [] }) {
               {departmentIds.length === 0
                 ? 'All University Departments'
                 : `${departmentIds.length} Selected (${departments
-                    .filter((d) => departmentIds.includes(d.id))
-                    .map((d) => d.name)
-                    .slice(0, 2)
-                    .join(', ')}${departmentIds.length > 2 ? '...' : ''})`}
+                  .filter((d) => departmentIds.includes(d.id))
+                  .map((d) => d.name)
+                  .slice(0, 2)
+                  .join(', ')}${departmentIds.length > 2 ? '...' : ''})`}
             </span>
             <span style={{ color: '#cbd5e1' }}>|</span>
             <span>
@@ -1888,12 +1894,12 @@ export function CompanyApplicants() {
       setSelected((prev) =>
         prev
           ? {
-              ...prev,
-              offerLetterFileId: null,
-              offerLetterName: null,
-              offerLetterMime: null,
-              offerUploadedAt: null
-            }
+            ...prev,
+            offerLetterFileId: null,
+            offerLetterName: null,
+            offerLetterMime: null,
+            offerUploadedAt: null
+          }
           : prev
       );
       reloadApps();
@@ -2593,15 +2599,14 @@ export function CompanyApplicants() {
                                     : r.offerLetterFileId
                                       ? '#1d4ed8'
                                       : '#b45309',
-                              border: `1px solid ${
-                                r.offerStatus === 'ACCEPTED'
+                              border: `1px solid ${r.offerStatus === 'ACCEPTED'
                                   ? '#a7f3d0'
                                   : r.offerStatus === 'DECLINED'
                                     ? '#fecaca'
                                     : r.offerLetterFileId
                                       ? '#bfdbfe'
                                       : '#fde68a'
-                              }`
+                                }`
                             }}
                           >
                             {r.offerStatus === 'ACCEPTED'
@@ -3557,181 +3562,685 @@ export function CompanyReport() {
       )}
 
       {analyticsView === 'DRIVES' && (
-      <>
-      {/* Advanced Filter Panel */}
-      <div className="filter-panel">
-        <div className="filter-pill-row">
-          {[
-            { id: 'ALL', label: 'All Reports' },
-            { id: 'WITH_APPS', label: 'Has Applications' },
-            { id: 'WITH_HIRES', label: 'With Selected Hires' },
-            { id: 'APPROVED', label: 'Approved Drives' },
-            { id: 'PENDING', label: 'Pending Review' },
-            { id: 'ZERO_APPS', label: 'Zero Applicants' }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              className={`filter-pill ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              <span>{tab.label}</span>
-              <span className="pill-count">{tabCounts[tab.id] ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        <>
+          {/* Advanced Filter Panel */}
+          <div className="filter-panel">
+            <div className="filter-pill-row">
+              {[
+                { id: 'ALL', label: 'All Reports' },
+                { id: 'WITH_APPS', label: 'Has Applications' },
+                { id: 'WITH_HIRES', label: 'With Selected Hires' },
+                { id: 'APPROVED', label: 'Approved Drives' },
+                { id: 'PENDING', label: 'Pending Review' },
+                { id: 'ZERO_APPS', label: 'Zero Applicants' }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  className={`filter-pill ${activeTab === tab.id ? 'active' : ''}`}
+                  onClick={() => setActiveTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  <span className="pill-count">{tabCounts[tab.id] ?? 0}</span>
+                </button>
+              ))}
+            </div>
 
-        <div className="filter-inputs-grid">
-          <div className="filter-search-wrap">
-            <Search size={15} className="search-icon" />
-            <input
-              type="text"
-              placeholder="Search reports by job title..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
-              <button className="filter-search-clear" onClick={() => setSearch('')}>
-                <X size={14} />
-              </button>
-            )}
-          </div>
-
-          <select
-            className="filter-dropdown"
-            value={approvalFilter}
-            onChange={(e) => setApprovalFilter(e.target.value)}
-          >
-            <option value="ALL">All Approvals</option>
-            <option value="APPROVED">Approved Only</option>
-            <option value="PENDING">Pending Review</option>
-            <option value="REJECTED">Rejected</option>
-          </select>
-
-          <select
-            className="filter-dropdown"
-            value={activityFilter}
-            onChange={(e) => setActivityFilter(e.target.value)}
-          >
-            <option value="ALL">All Pipeline Activity</option>
-            <option value="WITH_APPS">Has Applications (≥ 1)</option>
-            <option value="WITH_HIRES">Has Hires / Selected (≥ 1)</option>
-            <option value="WITH_SHORTLIST">Has Shortlisted (≥ 1)</option>
-            <option value="ZERO_APPS">Zero Applications (0)</option>
-          </select>
-
-          <select
-            className="filter-dropdown"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-          >
-            <option value="apps_desc">Sort: Most Applications</option>
-            <option value="selected_desc">Sort: Most Selected</option>
-            <option value="shortlisted_desc">Sort: Most Shortlisted</option>
-            <option value="title">Sort: Job Title (A–Z)</option>
-            <option value="newest">Sort: Newest First</option>
-          </select>
-
-          {isFiltered && (
-            <button className="filter-reset-action" onClick={resetFilters}>
-              <RotateCcw size={13} /> Reset Filters
-            </button>
-          )}
-        </div>
-
-        <div className="filter-meta-bar">
-          <span>
-            Showing <strong>{filteredRows.length}</strong> of <strong>{rows.length}</strong> drive reports
-            {isFiltered && ' (filtered)'}
-          </span>
-          {isFiltered && (
-            <span style={{ color: '#0e7043' }}>✓ Filters Active</span>
-          )}
-        </div>
-      </div>
-
-      {loading ? (
-        <Loading />
-      ) : filteredRows.length === 0 ? (
-        <Card>
-          <div className="filter-empty-state">
-            <SlidersHorizontal size={34} style={{ color: '#94a3b8' }} />
-            <strong>No matching reports found</strong>
-            <span>No recruitment summary records match your current filter combination.</span>
-            {isFiltered && (
-              <div style={{ marginTop: 8 }}>
-                <Button variant="outline" icon={RotateCcw} onClick={resetFilters}>
-                  Clear All Filters
-                </Button>
+            <div className="filter-inputs-grid">
+              <div className="filter-search-wrap">
+                <Search size={15} className="search-icon" />
+                <input
+                  type="text"
+                  placeholder="Search reports by job title..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {search && (
+                  <button className="filter-search-clear" onClick={() => setSearch('')}>
+                    <X size={14} />
+                  </button>
+                )}
               </div>
-            )}
+
+              <select
+                className="filter-dropdown"
+                value={approvalFilter}
+                onChange={(e) => setApprovalFilter(e.target.value)}
+              >
+                <option value="ALL">All Approvals</option>
+                <option value="APPROVED">Approved Only</option>
+                <option value="PENDING">Pending Review</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+
+              <select
+                className="filter-dropdown"
+                value={activityFilter}
+                onChange={(e) => setActivityFilter(e.target.value)}
+              >
+                <option value="ALL">All Pipeline Activity</option>
+                <option value="WITH_APPS">Has Applications (≥ 1)</option>
+                <option value="WITH_HIRES">Has Hires / Selected (≥ 1)</option>
+                <option value="WITH_SHORTLIST">Has Shortlisted (≥ 1)</option>
+                <option value="ZERO_APPS">Zero Applications (0)</option>
+              </select>
+
+              <select
+                className="filter-dropdown"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+              >
+                <option value="apps_desc">Sort: Most Applications</option>
+                <option value="selected_desc">Sort: Most Selected</option>
+                <option value="shortlisted_desc">Sort: Most Shortlisted</option>
+                <option value="title">Sort: Job Title (A–Z)</option>
+                <option value="newest">Sort: Newest First</option>
+              </select>
+
+              {isFiltered && (
+                <button className="filter-reset-action" onClick={resetFilters}>
+                  <RotateCcw size={13} /> Reset Filters
+                </button>
+              )}
+            </div>
+
+            <div className="filter-meta-bar">
+              <span>
+                Showing <strong>{filteredRows.length}</strong> of <strong>{rows.length}</strong> drive reports
+                {isFiltered && ' (filtered)'}
+              </span>
+              {isFiltered && (
+                <span style={{ color: '#0e7043' }}>✓ Filters Active</span>
+              )}
+            </div>
           </div>
-        </Card>
-      ) : (
-        <Card>
+
+          {loading ? (
+            <Loading />
+          ) : filteredRows.length === 0 ? (
+            <Card>
+              <div className="filter-empty-state">
+                <SlidersHorizontal size={34} style={{ color: '#94a3b8' }} />
+                <strong>No matching reports found</strong>
+                <span>No recruitment summary records match your current filter combination.</span>
+                {isFiltered && (
+                  <div style={{ marginTop: 8 }}>
+                    <Button variant="outline" icon={RotateCcw} onClick={resetFilters}>
+                      Clear All Filters
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </Card>
+          ) : (
+            <Card>
+              <DataTable
+                rows={filteredRows.map((r) => ({
+                  ...r,
+                  conversionRate:
+                    r.applications > 0
+                      ? `${((r.selected / r.applications) * 100).toFixed(0)}%`
+                      : '0%'
+                }))}
+                columns={[
+                  { key: 'job', label: 'Job Title' },
+                  { key: 'openings', label: 'Openings', render: (r) => <span>{r.openings ?? 0}</span> },
+                  { key: 'approval', label: 'Approval', render: (r) => <Badge value={r.approval} /> },
+                  {
+                    key: 'applications',
+                    label: 'Applications',
+                    render: (r) => (
+                      <span style={{ fontWeight: 700, color: '#102a43' }}>{r.applications}</span>
+                    )
+                  },
+                  {
+                    key: 'shortlisted',
+                    label: 'Shortlisted',
+                    render: (r) => (
+                      <span style={{ fontWeight: 700, color: '#0284c7' }}>{r.shortlisted}</span>
+                    )
+                  },
+                  {
+                    key: 'selected',
+                    label: 'Selected (Hired)',
+                    render: (r) => (
+                      <span style={{ fontWeight: 800, color: '#0e7043' }}>{r.selected}</span>
+                    )
+                  },
+                  {
+                    key: 'accepted',
+                    label: 'Offers Accepted',
+                    render: (r) => (
+                      <span style={{ fontWeight: 700, color: '#0f766e' }}>{r.accepted ?? 0}</span>
+                    )
+                  },
+                  {
+                    key: 'rejected',
+                    label: 'Rejected',
+                    render: (r) => (
+                      <span style={{ fontWeight: 600, color: '#b91c1c' }}>{r.rejected}</span>
+                    )
+                  },
+                  {
+                    key: 'conversionRate',
+                    label: 'Placement Rate',
+                    render: (r) => (
+                      <span
+                        className="resume-timeline-pill"
+                        style={{ background: '#f0f9ff', borderColor: '#bae6fd', color: '#0369a1' }}
+                      >
+                        {r.conversionRate}
+                      </span>
+                    )
+                  }
+                ]}
+              />
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+// ============================================================================
+// 7. PLACEMENT DRIVES CREATION & SCHEDULING
+// ============================================================================
+/**
+ * Allows Company Recruiters to view their posted jobs, select an approved job,
+ * schedule a placement drive (auto-notifying Admins, Coordinators & Eligible Students),
+ * update/cancel existing drives, and view attended students.
+ */
+export function CompanyDrives() {
+  const { data, loading, error: loadError, reload } = useLoad('/company/drives');
+  const { execute, message, setMessage, error } = useAction();
+
+  const [driveModal, setDriveModal] = useState(null);
+  const [modalError, setModalError] = useState('');
+  const [modalBusy, setModalBusy] = useState(false);
+
+  const [attendeesModal, setAttendeesModal] = useState(null);
+  const [attendeesLoading, setAttendeesLoading] = useState(false);
+
+  if (loading) return <Loading />;
+  if (loadError) return <Notice message={loadError} type="error" />;
+
+  const jobs = data?.jobs || [];
+  const drives = data?.drives || [];
+
+  const approvedActiveJobs = jobs.filter((j) => j.approval === 'APPROVED' && !j.archived);
+  const scheduledCount = drives.filter((d) => d.status === 'SCHEDULED').length;
+  const totalAttended = drives.reduce((sum, d) => sum + (d._count?.attendances || 0), 0);
+
+  const statItems = [
+    { value: jobs.length, label: 'Posted Jobs', icon: 'jobs', note: 'Total job postings' },
+    {
+      value: approvedActiveJobs.length,
+      label: 'Ready for Drive',
+      icon: 'approvals',
+      note: 'Approved active jobs'
+    },
+    {
+      value: scheduledCount,
+      label: 'Scheduled Drives',
+      icon: 'calendar',
+      note: 'Upcoming / active drives'
+    },
+    {
+      value: totalAttended,
+      label: 'Total Attended',
+      icon: 'students',
+      note: 'Students marked attended by Admin'
+    }
+  ];
+
+  function openScheduleForJob(job) {
+    setModalError('');
+    setDriveModal({
+      mode: 'CREATE',
+      job,
+      title: `${job.title} - Campus Drive`,
+      driveDate: '',
+      venue: job.location || 'Periyar University Placement Hall',
+      notes: '',
+      status: 'SCHEDULED'
+    });
+  }
+
+  function openEditDrive(drive) {
+    setModalError('');
+    setDriveModal({
+      mode: 'EDIT',
+      drive,
+      job: drive.job,
+      title: drive.title,
+      driveDate: toLocalDateTimeInput(drive.driveDate),
+      venue: drive.venue,
+      notes: drive.notes || '',
+      status: drive.status || 'SCHEDULED'
+    });
+  }
+
+  async function submitDriveModal(e) {
+    e.preventDefault();
+    setModalError('');
+    if (!driveModal.driveDate) {
+      setModalError('Please choose Drive Date & Time');
+      return;
+    }
+
+    const isoDate = new Date(driveModal.driveDate);
+    if (Number.isNaN(isoDate.getTime())) {
+      setModalError('Invalid Drive Date & Time');
+      return;
+    }
+
+    const payload = {
+      title: driveModal.title,
+      driveDate: isoDate.toISOString(),
+      venue: driveModal.venue,
+      notes: driveModal.notes,
+      ...(driveModal.mode === 'EDIT' ? { status: driveModal.status } : {})
+    };
+
+    setModalBusy(true);
+    try {
+      const res =
+        driveModal.mode === 'EDIT'
+          ? await api.patch(`/company/drives/${driveModal.drive.id}`, payload)
+          : await api.post(`/company/jobs/${driveModal.job.id}/drives`, payload);
+      setMessage(res.data?.message || 'Placement drive saved');
+      setDriveModal(null);
+      reload();
+    } catch (err) {
+      setModalError(errorText(err));
+    } finally {
+      setModalBusy(false);
+    }
+  }
+
+  async function viewAttendees(drive) {
+    setAttendeesModal({ drive, attendees: [] });
+    setAttendeesLoading(true);
+    try {
+      const res = await api.get(`/company/drives/${drive.id}/attendees`);
+      setAttendeesModal(res.data);
+    } catch (err) {
+      setAttendeesModal(null);
+      await execute(() => Promise.reject(err));
+    } finally {
+      setAttendeesLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="Campus Recruitment Scheduling"
+        title="Create Placement Drive"
+        description="Select one of your Admin-approved posted jobs below to schedule a placement drive. Eligible students, department coordinators, and admins are notified automatically."
+      />
+
+      <Notice message={message} />
+      <Notice message={error} type="error" />
+
+      <StatGrid items={statItems} />
+
+      <Card
+        title="1. Select Posted Job to Schedule Drive"
+        style={{ marginTop: 20 }}
+      >
+        {jobs.length === 0 ? (
+          <Empty
+            title="No job postings found"
+            text="Post a job under Job Postings first, wait for Admin approval, and then schedule a drive."
+          />
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+              gap: 14
+            }}
+          >
+            {jobs.map((job) => {
+              const canSchedule = job.approval === 'APPROVED' && !job.archived;
+              return (
+                <div
+                  key={job.id}
+                  onClick={() => canSchedule && openScheduleForJob(job)}
+                  style={{
+                    border: canSchedule ? '1.5px solid #cbd5e1' : '1px solid #e2e8f0',
+                    borderRadius: 12,
+                    padding: 16,
+                    background: canSchedule ? '#ffffff' : '#f8fafc',
+                    cursor: canSchedule ? 'pointer' : 'not-allowed',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    transition: 'border-color 0.15s, box-shadow 0.15s'
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: 8
+                      }}
+                    >
+                      <strong style={{ fontSize: 15.5, color: '#0f172a' }}>{job.title}</strong>
+                      <Badge value={job.archived ? 'ARCHIVED' : job.approval} />
+                    </div>
+                    <div style={{ fontSize: 12.5, color: '#475569', marginTop: 6 }}>
+                      {job.jobType} • {job.location} • Target:{' '}
+                      <strong>{driveTargetLabel(job)}</strong>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+                      {job._count?.applications ?? 0} applications • {job._count?.drives ?? 0}{' '}
+                      drives scheduled
+                    </div>
+                  </div>
+
+                  <div>
+                    {canSchedule ? (
+                      <Button
+                        icon={Calendar}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openScheduleForJob(job);
+                        }}
+                      >
+                        Schedule Drive
+                      </Button>
+                    ) : (
+                      <span style={{ fontSize: 12, color: '#b45309', fontWeight: 600 }}>
+                        {job.archived
+                          ? 'Archived job cannot schedule a drive'
+                          : 'Waiting for Admin approval before scheduling drive'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      <Card title="2. Scheduled Placement Drives" style={{ marginTop: 20 }}>
+        {drives.length === 0 ? (
+          <Empty
+            title="No drives scheduled yet"
+            text="Click an approved job card above to schedule your first placement drive."
+          />
+        ) : (
           <DataTable
-            rows={filteredRows.map((r) => ({
-              ...r,
-              conversionRate:
-                r.applications > 0
-                  ? `${((r.selected / r.applications) * 100).toFixed(0)}%`
-                  : '0%'
-            }))}
+            rows={drives}
             columns={[
-              { key: 'job', label: 'Job Title' },
-              { key: 'openings', label: 'Openings', render: (r) => <span>{r.openings ?? 0}</span> },
-              { key: 'approval', label: 'Approval', render: (r) => <Badge value={r.approval} /> },
               {
-                key: 'applications',
-                label: 'Applications',
-                render: (r) => (
-                  <span style={{ fontWeight: 700, color: '#102a43' }}>{r.applications}</span>
+                key: 'title',
+                label: 'Drive & Job Title',
+                render: (d) => (
+                  <div>
+                    <div style={{ fontWeight: 600, color: '#0f172a' }}>{d.title}</div>
+                    <div style={{ fontSize: 12.5, color: '#475569' }}>
+                      Job: {d.job?.title || '—'} ({driveTargetLabel(d.job)})
+                    </div>
+                  </div>
                 )
               },
               {
-                key: 'shortlisted',
-                label: 'Shortlisted',
-                render: (r) => (
-                  <span style={{ fontWeight: 700, color: '#0284c7' }}>{r.shortlisted}</span>
-                )
-              },
-              {
-                key: 'selected',
-                label: 'Selected (Hired)',
-                render: (r) => (
-                  <span style={{ fontWeight: 800, color: '#0e7043' }}>{r.selected}</span>
-                )
-              },
-              {
-                key: 'accepted',
-                label: 'Offers Accepted',
-                render: (r) => (
-                  <span style={{ fontWeight: 700, color: '#0f766e' }}>{r.accepted ?? 0}</span>
-                )
-              },
-              {
-                key: 'rejected',
-                label: 'Rejected',
-                render: (r) => (
-                  <span style={{ fontWeight: 600, color: '#b91c1c' }}>{r.rejected}</span>
-                )
-              },
-              {
-                key: 'conversionRate',
-                label: 'Placement Rate',
-                render: (r) => (
-                  <span
-                    className="resume-timeline-pill"
-                    style={{ background: '#f0f9ff', borderColor: '#bae6fd', color: '#0369a1' }}
-                  >
-                    {r.conversionRate}
+                key: 'driveDate',
+                label: 'Date & Time',
+                render: (d) => (
+                  <span style={{ fontWeight: 600, color: '#102a43' }}>
+                    {formatDateTime(d.driveDate)}
                   </span>
+                )
+              },
+              {
+                key: 'venue',
+                label: 'Venue / Location',
+                render: (d) => (
+                  <div>
+                    <MapPin
+                      size={12}
+                      style={{ verticalAlign: 'middle', marginRight: 4, color: '#64748b' }}
+                    />
+                    {d.venue}
+                  </div>
+                )
+              },
+              {
+                key: 'status',
+                label: 'Status',
+                render: (d) => <DriveStatusBadge status={d.status} />
+              },
+              {
+                key: 'attendees',
+                label: 'Attended',
+                render: (d) => (
+                  <button className="mini-btn" onClick={() => viewAttendees(d)}>
+                    <Eye size={13} /> {d._count?.attendances ?? 0} Students
+                  </button>
+                )
+              },
+              {
+                key: 'id',
+                label: 'Actions',
+                render: (d) => (
+                  <div className="mini-actions">
+                    <button className="mini-btn primary" onClick={() => openEditDrive(d)}>
+                      <Pencil size={13} /> Edit
+                    </button>
+                    <button
+                      className="mini-btn danger"
+                      onClick={async () => {
+                        if (
+                          confirm(
+                            `Delete placement drive "${d.title}"? Attendance records for this drive will also be removed.`
+                          )
+                        ) {
+                          const res = await execute(() => api.delete(`/company/drives/${d.id}`));
+                          if (res) reload();
+                        }
+                      }}
+                    >
+                      <Trash2 size={13} /> Delete
+                    </button>
+                  </div>
                 )
               }
             ]}
           />
-        </Card>
+        )}
+      </Card>
+
+      {driveModal && (
+        <Modal
+          title={
+            driveModal.mode === 'EDIT'
+              ? 'Update Placement Drive'
+              : `Schedule Drive — ${driveModal.job?.title}`
+          }
+          onClose={() => setDriveModal(null)}
+        >
+          <form onSubmit={submitDriveModal}>
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                marginBottom: 14,
+                fontSize: 13
+              }}
+            >
+              <div>
+                <strong>Job:</strong> {driveModal.job?.title}
+              </div>
+              <div style={{ color: '#475569', marginTop: 2 }}>
+                <strong>Notification Targets:</strong> University Admins +{' '}
+                {driveTargetLabel(driveModal.job)} Coordinators & Eligible Students
+              </div>
+            </div>
+
+            <div className="field-grid">
+              <label className="form-field field-wide">
+                <span>
+                  Drive Title / Round <em>*</em>
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={driveModal.title}
+                  onChange={(e) => setDriveModal((m) => ({ ...m, title: e.target.value }))}
+                  placeholder="e.g. Zoho Off-Campus Technical Drive - Round 1"
+                />
+              </label>
+
+              <label className="form-field">
+                <span>
+                  Drive Date & Time <em>*</em>
+                </span>
+                <input
+                  type="datetime-local"
+                  required
+                  value={driveModal.driveDate}
+                  onChange={(e) => setDriveModal((m) => ({ ...m, driveDate: e.target.value }))}
+                />
+              </label>
+
+              <label className="form-field">
+                <span>
+                  Venue / Location <em>*</em>
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={driveModal.venue}
+                  onChange={(e) => setDriveModal((m) => ({ ...m, venue: e.target.value }))}
+                  placeholder="e.g. Placement Auditorium / Google Meet"
+                />
+              </label>
+
+              {driveModal.mode === 'EDIT' && (
+                <label className="form-field field-wide">
+                  <span>Drive Status</span>
+                  <select
+                    value={driveModal.status}
+                    onChange={(e) => setDriveModal((m) => ({ ...m, status: e.target.value }))}
+                  >
+                    <option value="SCHEDULED">Scheduled</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="CANCELLED">Cancelled</option>
+                  </select>
+                </label>
+              )}
+
+              <label className="form-field field-wide">
+                <span>Instructions / Reporting Notes</span>
+                <textarea
+                  rows={3}
+                  value={driveModal.notes}
+                  onChange={(e) => setDriveModal((m) => ({ ...m, notes: e.target.value }))}
+                  placeholder="Reporting time, dress code, resume copies / ID card requirements..."
+                />
+              </label>
+            </div>
+
+            <Notice type="error" message={modalError} />
+
+            <div className="form-actions">
+              <Button variant="ghost" onClick={() => setDriveModal(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" icon={Calendar} disabled={modalBusy}>
+                {modalBusy
+                  ? 'Saving & Notifying...'
+                  : driveModal.mode === 'EDIT'
+                    ? 'Update Drive & Notify'
+                    : 'Create Drive & Send Notifications'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
-      </>
+
+      {attendeesModal && (
+        <Modal
+          title={`Attended Students — ${attendeesModal.drive?.title || ''}`}
+          wide
+          onClose={() => setAttendeesModal(null)}
+        >
+          {attendeesLoading ? (
+            <Loading text="Loading attended students..." />
+          ) : (attendeesModal.attendees || []).length === 0 ? (
+            <Empty
+              title="No students marked attended yet"
+              text="The Placement Admin marks student attendance manually on the drive day."
+            />
+          ) : (
+            <DataTable
+              rows={attendeesModal.attendees}
+              columns={[
+                {
+                  key: 'regNo',
+                  label: 'Reg. No',
+                  render: (a) => (
+                    <span style={{ fontWeight: 700, color: '#0f172a' }}>
+                      {a.student?.registrationNo || '—'}
+                    </span>
+                  )
+                },
+                {
+                  key: 'name',
+                  label: 'Student Name',
+                  render: (a) => (
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{a.student?.user?.fullName || '—'}</div>
+                      <div style={{ fontSize: 12, color: '#64748b' }}>
+                        {a.student?.user?.email || ''}
+                      </div>
+                    </div>
+                  )
+                },
+                {
+                  key: 'department',
+                  label: 'Department & Batch',
+                  render: (a) =>
+                    `${a.student?.department?.name || '—'} (${a.student?.passingYear || '—'})`
+                },
+                {
+                  key: 'applied',
+                  label: 'Application',
+                  render: (a) => (
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        fontWeight: 600,
+                        background: a.applied ? '#ecfdf5' : '#fffbeb',
+                        color: a.applied ? '#065f46' : '#b45309',
+                        border: `1px solid ${a.applied ? '#a7f3d0' : '#fde68a'}`
+                      }}
+                    >
+                      {a.applied ? `Applied (${a.applicationStatus})` : 'Walk-in (Not Applied)'}
+                    </span>
+                  )
+                },
+                {
+                  key: 'attendedAt',
+                  label: 'Marked At',
+                  render: (a) => formatDateTime(a.attendedAt)
+                }
+              ]}
+            />
+          )}
+        </Modal>
       )}
     </>
   );

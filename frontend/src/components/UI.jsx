@@ -35,7 +35,9 @@ import {
   Globe,
   Printer,
   Upload,
-  MapPin
+  MapPin,
+  Calendar,
+  UserCheck
 } from 'lucide-react';
 import { api, useAuth, roleHomes, errorText, fileUrl } from '../context/Auth.jsx';
 
@@ -52,6 +54,8 @@ export const icons = {
   coordinators: Users,
   jobs: BriefcaseBusiness,
   approvals: ShieldCheck,
+  calendar: Calendar,
+  attend: UserCheck,
   reports: ChartBar,
   announcements: Megaphone,
   upload: UploadCloud,
@@ -77,6 +81,7 @@ export const menus = {
     ['students', 'Students', '/admin/students'],
     ['companies', 'Companies', '/admin/companies'],
     ['approvals', 'Job Approvals', '/admin/job-approvals'],
+    ['attend', 'Drive Attend', '/admin/drive-attend'],
     ['departments', 'Departments', '/admin/departments'],
     ['coordinators', 'Coordinators', '/admin/coordinators'],
     ['colleges', 'Affiliated Colleges', '/admin/affiliated-colleges'],
@@ -110,6 +115,7 @@ export const menus = {
     ['dashboard', 'Dashboard', '/company/dashboard'],
     ['profile', 'Company Profile', '/company/dashboard/profile'],
     ['jobs', 'Job Postings', '/company/dashboard/post-job'],
+    ['calendar', 'Create Drive', '/company/dashboard/create-drive'],
     ['students', 'Applicants', '/company/dashboard/applicants'],
     ['reports', 'Recruitment Reports', '/company/dashboard/report']
   ],
@@ -860,6 +866,68 @@ export function DateFmt({ value }) {
       timeZone: 'Asia/Kolkata'
     })
     : '—';
+}
+
+export function formatDateTime(value) {
+  if (!value) return '—';
+  try {
+    return new Date(value).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata'
+    });
+  } catch {
+    return String(value);
+  }
+}
+
+export function toLocalDateTimeInput(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function driveTargetLabel(job) {
+  const names = (job?.departments || [])
+    .map((d) => d.department?.name || d.department?.code)
+    .filter(Boolean);
+  if (names.length === 0) return 'All Departments';
+  if (names.length <= 2) return names.join(', ');
+  return `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+}
+
+export function DriveStatusBadge({ status }) {
+  const s = String(status || 'SCHEDULED').toUpperCase();
+  const styles =
+    s === 'COMPLETED'
+      ? { bg: '#ecfdf5', color: '#065f46', border: '#a7f3d0', label: 'Completed' }
+      : s === 'CANCELLED'
+        ? { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca', label: 'Cancelled' }
+        : { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', label: 'Scheduled' };
+
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: '3px 9px',
+        borderRadius: 999,
+        fontSize: 11.5,
+        fontWeight: 700,
+        background: styles.bg,
+        color: styles.color,
+        border: `1px solid ${styles.border}`
+      }}
+    >
+      {styles.label}
+    </span>
+  );
 }
 
 /**
