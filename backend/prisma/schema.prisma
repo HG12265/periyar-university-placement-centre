@@ -431,28 +431,9 @@ model AffiliatedCollege {
   code String? @db.VarChar(60)
   city String? @db.VarChar(120)
   phone String? @db.VarChar(40)
+  totalStudents Int @default(0)
+  placedStudents Int @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  placements AffiliatedCollegePlacement[]
-}
-
-model AffiliatedCollegePlacement {
-  id String @id @default(uuid()) @db.VarChar(36)
-  collegeId String @db.VarChar(36)
-  companyName String @db.VarChar(191)
-  companyEmail String @db.VarChar(191)
-  studentName String @db.VarChar(191)
-  department String @db.VarChar(191)
-  role String @db.VarChar(191)
-  passingYear Int
-  package String @db.VarChar(100)
-  workLocation String @db.VarChar(255)
-  studentPhone String @db.VarChar(40)
-  studentEmail String @db.VarChar(191)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  college AffiliatedCollege @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  @@index([collegeId, passingYear])
-  @@index([passingYear])
 }

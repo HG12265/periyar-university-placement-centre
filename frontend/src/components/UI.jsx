@@ -114,8 +114,7 @@ export const menus = {
     ['reports', 'Recruitment Reports', '/company/dashboard/report']
   ],
   AFFILIATED_COLLEGE: [
-    ['dashboard', 'Dashboard', '/college/dashboard'],
-    ['students', 'Placed Students', '/college/placements']
+    ['dashboard', 'Dashboard', '/college/dashboard']
   ]
 };
 

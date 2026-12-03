@@ -71,10 +71,7 @@ import {
 } from './pages/Company.jsx';
 
 // Affiliated College Pages
-import {
-  CollegeDashboard,
-  CollegePlacements
-} from './pages/College.jsx';
+import { CollegeDashboard } from './pages/College.jsx';
 
 /**
  * Route Guard Component
@@ -347,10 +344,7 @@ export default function App() {
         path="/college/dashboard"
         element={protectedRoute('AFFILIATED_COLLEGE', <CollegeDashboard />)}
       />
-      <Route
-        path="/college/placements"
-        element={protectedRoute('AFFILIATED_COLLEGE', <CollegePlacements />)}
-      />
+      <Route path="/college/placements" element={<Navigate to="/college/dashboard" replace />} />
 
       {/* ---------------- Role Root Redirects ---------------- */}
       <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />

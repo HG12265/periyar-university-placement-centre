@@ -50,11 +50,7 @@ import {
   applicationInclude
 } from '../lib/excel.js';
 import { buildInstitutionalAnalytics } from '../lib/analytics.js';
-import {
-  buildPlacementWhere,
-  summarizePlacements,
-  exportPlacementsWorkbook
-} from '../lib/affiliated.js';
+import { exportCollegesWorkbook } from '../lib/affiliated.js';
 
 const r = Router();
 
@@ -1074,7 +1070,7 @@ r.delete(
 r.get(
   '/affiliated-colleges',
   asyncRoute(async (req, res) => {
-    const colleges = await db.affiliatedCollege.findMany({
+    const items = await db.affiliatedCollege.findMany({
       include: {
         user: {
           select: {
@@ -1085,12 +1081,40 @@ r.get(
             mustChangePassword: true,
             createdAt: true
           }
-        },
-        _count: { select: { placements: true } }
+        }
       },
       orderBy: { createdAt: 'desc' }
     });
-    res.json(colleges);
+
+    const totalStudents = items.reduce((sum, c) => sum + (c.totalStudents || 0), 0);
+    const totalPlaced = items.reduce((sum, c) => sum + (c.placedStudents || 0), 0);
+    const reportingColleges = items.filter(
+      (c) => (c.totalStudents || 0) > 0 || (c.placedStudents || 0) > 0
+    ).length;
+
+    res.json({
+      items,
+      stats: {
+        totalColleges: items.length,
+        reportingColleges,
+        totalStudents,
+        totalPlaced
+      }
+    });
+  })
+);
+
+r.get(
+  '/affiliated-colleges/export',
+  asyncRoute(async (req, res) => {
+    const items = await db.affiliatedCollege.findMany({
+      include: {
+        user: { select: { email: true, status: true } }
+      },
+      orderBy: { name: 'asc' }
+    });
+
+    await exportCollegesWorkbook(res, 'Affiliated_Colleges_Placement_Counts', items);
   })
 );
 
@@ -1210,7 +1234,6 @@ r.delete(
     if (!item) fail(404, 'Affiliated college not found');
 
     await db.$transaction(async (tx) => {
-      await tx.affiliatedCollegePlacement.deleteMany({ where: { collegeId: item.id } });
       await tx.session.deleteMany({ where: { userId: item.userId } });
       await tx.activationToken.deleteMany({ where: { userId: item.userId } });
       await tx.resetToken.deleteMany({ where: { userId: item.userId } });
@@ -1225,107 +1248,6 @@ r.delete(
       email: item.user?.email
     });
     res.json({ message: `Affiliated college "${item.name}" and its login removed` });
-  })
-);
-
-r.get(
-  '/affiliated-placements',
-  asyncRoute(async (req, res) => {
-    const where = buildPlacementWhere(req.query);
-    const [items, allColleges, allFacets] = await Promise.all([
-      db.affiliatedCollegePlacement.findMany({
-        where,
-        include: {
-          college: {
-            select: {
-              id: true,
-              name: true,
-              code: true,
-              city: true,
-              user: { select: { email: true } }
-            }
-          }
-        },
-        orderBy: [{ passingYear: 'desc' }, { createdAt: 'desc' }]
-      }),
-      db.affiliatedCollege.findMany({
-        select: { id: true, name: true, code: true },
-        orderBy: { name: 'asc' }
-      }),
-      db.affiliatedCollegePlacement.findMany({
-        select: { passingYear: true, department: true, collegeId: true }
-      })
-    ]);
-
-    const summary = summarizePlacements(items);
-    const collegeCounts = new Map();
-    for (const row of items) {
-      const label = row.college?.name || 'Unknown College';
-      collegeCounts.set(label, (collegeCounts.get(label) || 0) + 1);
-    }
-
-    const years = [...new Set(allFacets.map((x) => x.passingYear))].sort((a, b) => b - a);
-    const departments = [
-      ...new Set(allFacets.map((x) => x.department.trim()).filter(Boolean))
-    ].sort();
-
-    res.json({
-      items,
-      colleges: allColleges,
-      years,
-      departments,
-      stats: {
-        totalPlacements: summary.totalPlacements,
-        uniqueCompanies: summary.uniqueCompanies,
-        uniqueDepartments: summary.uniqueDepartments,
-        reportingColleges: new Set(items.map((x) => x.collegeId)).size,
-        totalColleges: allColleges.length
-      },
-      byDepartment: summary.byDepartment,
-      byYear: summary.byYear,
-      byCollege: [...collegeCounts.entries()]
-        .map(([label, count]) => ({ label, count }))
-        .sort((a, b) => b.count - a.count)
-    });
-  })
-);
-
-r.get(
-  '/affiliated-placements/export',
-  asyncRoute(async (req, res) => {
-    const where = buildPlacementWhere(req.query);
-    const items = await db.affiliatedCollegePlacement.findMany({
-      where,
-      include: {
-        college: {
-          select: {
-            id: true,
-            name: true,
-            user: { select: { email: true } }
-          }
-        }
-      },
-      orderBy: [{ passingYear: 'desc' }, { createdAt: 'desc' }]
-    });
-
-    await exportPlacementsWorkbook(res, 'Affiliated_Colleges_Placed_Students', items, true);
-  })
-);
-
-r.delete(
-  '/affiliated-placements/:id',
-  asyncRoute(async (req, res) => {
-    const item = await db.affiliatedCollegePlacement.findUnique({
-      where: { id: req.params.id }
-    });
-    if (!item) fail(404, 'Placed student record not found');
-
-    await db.affiliatedCollegePlacement.delete({ where: { id: item.id } });
-    await audit(req.user.id, 'DELETE', 'affiliatedCollegePlacement', item.id, {
-      studentName: item.studentName,
-      companyName: item.companyName
-    });
-    res.json({ message: `Removed placed student record for "${item.studentName}"` });
   })
 );
 

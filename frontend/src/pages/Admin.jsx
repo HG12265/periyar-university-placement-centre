@@ -56,7 +56,6 @@ import {
   JobAttachment,
   CompanyProfileModal
 } from '../components/UI.jsx';
-import { PlacementDetailModal } from './College.jsx';
 
 const yesNo = [
   { label: 'Active', value: 'ACTIVE' },
@@ -3751,285 +3750,131 @@ export function AdminStudents() {
   );
 }
 
+
 /**
  * -----------------------------------------------------------------------------
  * 9. AdminAffiliatedColleges
  * -----------------------------------------------------------------------------
- * Create/manage Affiliated College logins and monitor their placed students.
+ * Create/manage Affiliated College logins and monitor submitted student counts.
  */
 export function AdminAffiliatedColleges() {
-  const {
-    data: collegesData,
-    loading: collegesLoading,
-    error: collegesError,
-    reload: reloadColleges
-  } = useLoad('/admin/affiliated-colleges');
-  const {
-    data: placementsData,
-    loading: placementsLoading,
-    error: placementsError,
-    reload: reloadPlacements
-  } = useLoad('/admin/affiliated-placements');
+  const { data, loading, error: loadError, reload } = useLoad('/admin/affiliated-colleges');
 
-  const [activeTab, setActiveTab] = useState('MONITOR');
   const [collegeModal, setCollegeModal] = useState(null);
   const [resetModal, setResetModal] = useState(null);
-  const [detailRow, setDetailRow] = useState(null);
-
-  // Placed student monitoring filters
   const [search, setSearch] = useState('');
-  const [collegeFilter, setCollegeFilter] = useState('ALL');
-  const [yearFilter, setYearFilter] = useState('ALL');
-  const [deptFilter, setDeptFilter] = useState('ALL');
-
-  // College login account filters
-  const [collegeSearch, setCollegeSearch] = useState('');
-  const [collegeStatusTab, setCollegeStatusTab] = useState('ALL');
+  const [statusTab, setStatusTab] = useState('ALL');
 
   const { execute, message, setMessage, error } = useAction();
 
-  const colleges = collegesData || [];
-  const allPlacements = placementsData?.items || [];
-  const years = placementsData?.years || [];
-  const departments = placementsData?.departments || [];
+  const colleges = data?.items || [];
+  const stats = data?.stats || {
+    totalColleges: colleges.length,
+    reportingColleges: 0,
+    totalStudents: 0,
+    totalPlaced: 0
+  };
+
+  const tabCounts = {
+    ALL: colleges.length,
+    ACTIVE: colleges.filter((c) => (c.user?.status || 'ACTIVE') === 'ACTIVE').length,
+    DISABLED: colleges.filter((c) => c.user?.status === 'DISABLED').length
+  };
 
   const filteredColleges = colleges.filter((c) => {
     const status = c.user?.status || 'ACTIVE';
-    if (collegeStatusTab !== 'ALL' && status !== collegeStatusTab) return false;
-    const q = collegeSearch.trim().toLowerCase();
-    if (!q) return true;
-    return [c.name, c.code, c.city, c.phone, c.user?.email]
-      .filter(Boolean)
-      .some((v) => v.toLowerCase().includes(q));
-  });
-
-  const filteredPlacements = allPlacements.filter((r) => {
-    if (collegeFilter !== 'ALL' && r.collegeId !== collegeFilter) return false;
-    if (yearFilter !== 'ALL' && String(r.passingYear) !== yearFilter) return false;
-    if (deptFilter !== 'ALL' && r.department !== deptFilter) return false;
+    if (statusTab !== 'ALL' && status !== statusTab) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
-    return [
-      r.college?.name,
-      r.studentName,
-      r.studentEmail,
-      r.studentPhone,
-      r.department,
-      String(r.passingYear),
-      r.companyName,
-      r.companyEmail,
-      r.role,
-      r.package,
-      r.workLocation
-    ]
-      .filter(Boolean)
-      .some((v) => v.toLowerCase().includes(q));
+    return [c.name, c.user?.email].filter(Boolean).some((v) => v.toLowerCase().includes(q));
   });
 
-  const isPlacementFiltered =
-    search.trim() !== '' ||
-    collegeFilter !== 'ALL' ||
-    yearFilter !== 'ALL' ||
-    deptFilter !== 'ALL';
-
-  function resetPlacementFilters() {
-    setSearch('');
-    setCollegeFilter('ALL');
-    setYearFilter('ALL');
-    setDeptFilter('ALL');
-  }
-
-  const exportUrl = () => {
-    const params = new URLSearchParams();
-    if (collegeFilter !== 'ALL') params.set('collegeId', collegeFilter);
-    if (yearFilter !== 'ALL') params.set('passingYear', yearFilter);
-    if (deptFilter !== 'ALL') params.set('department', deptFilter);
-    if (search.trim()) params.set('q', search.trim());
-    const qs = params.toString();
-    return `/admin/affiliated-placements/export${qs ? `?${qs}` : ''}`;
-  };
+  const isFiltered = search.trim() !== '' || statusTab !== 'ALL';
 
   async function handleDeleteCollege(college) {
     const emailLabel = college.email || college.user?.email || '';
-    const msg = `Permanently delete affiliated college "${college.name}"${emailLabel ? ` (${emailLabel})` : ''}, its login account, and all submitted placement records?`;
-    if (!confirm(msg)) return false;
+    const ok = confirm(
+      `Permanently delete affiliated college "${college.name}"${emailLabel ? ` (${emailLabel})` : ''} and its login account?`
+    );
+    if (!ok) return false;
 
     const res = await execute(() => api.delete(`/admin/affiliated-colleges/${college.id}`));
     if (res) {
-      if (collegeFilter === college.id) setCollegeFilter('ALL');
-      reloadColleges();
-      reloadPlacements();
+      reload();
       return true;
     }
     return false;
   }
 
-  async function handleDeletePlacement(row) {
-    if (
-      !confirm(
-        `Remove placed student record for "${row.studentName}" (${row.companyName})?`
-      )
-    ) {
-      return;
-    }
-    const res = await execute(() => api.delete(`/admin/affiliated-placements/${row.id}`));
-    if (res) {
-      reloadPlacements();
-      reloadColleges();
-    }
-  }
+  const overallRate =
+    stats.totalStudents > 0
+      ? `${((stats.totalPlaced / stats.totalStudents) * 100).toFixed(1)}%`
+      : '0%';
 
   const statItems = [
     {
-      value: colleges.length,
+      value: stats.totalColleges ?? 0,
       label: 'Affiliated Colleges',
       icon: 'colleges',
-      note: 'Registered institutional logins'
+      note: `${stats.reportingColleges ?? 0} reporting counts`
     },
     {
-      value: allPlacements.length,
-      label: 'Total Placed Students',
+      value: stats.totalStudents ?? 0,
+      label: 'Total No. of Students',
       icon: 'students',
-      note: 'Reported across affiliated colleges'
+      note: 'Across all affiliated colleges'
     },
     {
-      value: placementsData?.stats?.uniqueCompanies ?? 0,
-      label: 'Recruiting Companies',
-      icon: 'companies',
-      note: 'Unique hiring employers'
-    },
-    {
-      value: placementsData?.stats?.reportingColleges ?? 0,
-      label: 'Active Reporting Colleges',
-      icon: 'reports',
-      note: 'Colleges with submitted placements'
+      value: stats.totalPlaced ?? 0,
+      label: 'No. of Students Placed',
+      icon: 'approvals',
+      note: `${overallRate} overall placement rate`
     }
   ];
 
-  const createCollegeFields = [
-    { name: 'name', label: 'College Name', required: true, placeholder: 'Affiliated college full name' },
-    { name: 'email', label: 'College Mail', type: 'email', required: true, placeholder: 'placement@college.edu.in' },
+  const createFields = [
+    {
+      name: 'name',
+      label: 'College Name',
+      required: true,
+      placeholder: 'Affiliated college full name'
+    },
+    {
+      name: 'email',
+      label: 'College Mail',
+      type: 'email',
+      required: true,
+      placeholder: 'placement@college.edu.in'
+    },
     {
       name: 'password',
       label: 'Initial Password',
       type: 'password',
       required: true,
       placeholder: 'Minimum 6 characters'
-    },
-    { name: 'code', label: 'College Code (Optional)', placeholder: 'e.g. PU-AC-101' },
-    { name: 'city', label: 'City / District (Optional)', placeholder: 'e.g. Salem, Namakkal' },
-    { name: 'phone', label: 'Contact Phone (Optional)', placeholder: '+91 ...' }
-  ];
-
-  const editCollegeFields = [
-    { name: 'name', label: 'College Name', required: true },
-    { name: 'email', label: 'College Mail', type: 'email', required: true },
-    { name: 'code', label: 'College Code (Optional)' },
-    { name: 'city', label: 'City / District (Optional)' },
-    { name: 'phone', label: 'Contact Phone (Optional)' },
-    { name: 'status', label: 'Account Status', type: 'select', options: yesNo }
-  ];
-
-  const placementColumns = [
-    {
-      key: 'collegeName',
-      label: 'Affiliated College',
-      render: (r) => (
-        <div>
-          <div style={{ fontWeight: 600, color: '#0f172a' }}>{r.college?.name || '—'}</div>
-          <div style={{ fontSize: 12, color: '#64748b' }}>{r.college?.user?.email || '—'}</div>
-        </div>
-      )
-    },
-    {
-      key: 'studentName',
-      label: 'Student',
-      render: (r) => (
-        <div>
-          <div style={{ fontWeight: 600 }}>{r.studentName}</div>
-          <div style={{ fontSize: 12, color: '#475569' }}>
-            <Mail size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-            {r.studentEmail}
-          </div>
-          <div style={{ fontSize: 12, color: '#64748b' }}>
-            <Phone size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-            {r.studentPhone}
-          </div>
-        </div>
-      )
-    },
-    {
-      key: 'department',
-      label: 'Dept & Year',
-      render: (r) => (
-        <div>
-          <div style={{ fontWeight: 600 }}>{r.department}</div>
-          <div style={{ fontSize: 12, color: '#64748b' }}>Batch {r.passingYear}</div>
-        </div>
-      )
-    },
-    {
-      key: 'companyName',
-      label: 'Company & Mail ID',
-      render: (r) => (
-        <div>
-          <div style={{ fontWeight: 600 }}>{r.companyName}</div>
-          <div style={{ fontSize: 12, color: '#475569' }}>{r.companyEmail}</div>
-        </div>
-      )
-    },
-    {
-      key: 'role',
-      label: 'Role & Package',
-      render: (r) => (
-        <div>
-          <div style={{ fontWeight: 600 }}>{r.role}</div>
-          <div style={{ fontSize: 12, color: '#0f766e', fontWeight: 600 }}>{r.package}</div>
-        </div>
-      )
-    },
-    {
-      key: 'workLocation',
-      label: 'Work Location',
-      render: (r) => (
-        <div style={{ maxWidth: 200, fontSize: 13 }}>
-          <MapPin size={12} style={{ verticalAlign: 'middle', marginRight: 4, color: '#64748b' }} />
-          {r.workLocation}
-        </div>
-      )
-    },
-    {
-      key: 'id',
-      label: 'Actions',
-      render: (r) => (
-        <div className="mini-actions">
-          <button className="mini-btn primary" onClick={() => setDetailRow(r)}>
-            <Eye size={13} /> View
-          </button>
-          <button
-            className="mini-btn danger"
-            title="Delete this placed student record"
-            onClick={() => handleDeletePlacement(r)}
-          >
-            <Trash2 size={13} /> Delete
-          </button>
-        </div>
-      )
     }
   ];
 
-  const collegeColumns = [
+  const editFields = [
+    { name: 'name', label: 'College Name', required: true },
+    { name: 'email', label: 'College Mail', type: 'email', required: true },
+    { name: 'status', label: 'Account Status', type: 'select', options: yesNo }
+  ];
+
+  const chartData = colleges
+    .filter((c) => (c.totalStudents || 0) > 0 || (c.placedStudents || 0) > 0)
+    .slice(0, 10)
+    .map((c) => ({
+      name: c.name.length > 22 ? `${c.name.slice(0, 20)}…` : c.name,
+      totalStudents: c.totalStudents || 0,
+      placedStudents: c.placedStudents || 0
+    }));
+
+  const columns = [
     {
       key: 'name',
       label: 'College Name',
-      render: (c) => (
-        <div>
-          <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.name}</div>
-          <div style={{ fontSize: 12, color: '#64748b' }}>
-            {[c.code, c.city].filter(Boolean).join(' • ') || 'Affiliated Institution'}
-          </div>
-        </div>
-      )
+      render: (c) => <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.name}</div>
     },
     {
       key: 'email',
@@ -4046,20 +3891,44 @@ export function AdminAffiliatedColleges() {
       )
     },
     {
-      key: 'placementsCount',
-      label: 'Placed Students',
+      key: 'totalStudents',
+      label: 'Total No. of Students',
       render: (c) => (
-        <button
-          className="mini-btn"
-          style={{ fontWeight: 600 }}
-          onClick={() => {
-            setCollegeFilter(c.id);
-            setActiveTab('MONITOR');
-          }}
-        >
-          {c._count?.placements ?? 0} Records →
-        </button>
+        <span style={{ fontWeight: 700, color: '#102a43' }}>{c.totalStudents ?? 0}</span>
       )
+    },
+    {
+      key: 'placedStudents',
+      label: 'No. of Students Placed',
+      render: (c) => {
+        const total = c.totalStudents ?? 0;
+        const placed = c.placedStudents ?? 0;
+        const pct = total > 0 ? ((placed / total) * 100).toFixed(1) : '0';
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontWeight: 700, color: '#0f766e' }}>{placed}</span>
+            {total > 0 && (
+              <span
+                style={{
+                  fontSize: 11.5,
+                  padding: '2px 7px',
+                  borderRadius: 999,
+                  background: '#ecfdf5',
+                  color: '#065f46',
+                  fontWeight: 600
+                }}
+              >
+                {pct}%
+              </span>
+            )}
+          </div>
+        );
+      }
+    },
+    {
+      key: 'updatedAt',
+      label: 'Last Updated',
+      render: (c) => <DateFmt value={c.updatedAt} />
     },
     {
       key: 'status',
@@ -4078,9 +3947,6 @@ export function AdminAffiliatedColleges() {
                 id: c.id,
                 name: c.name,
                 email: c.user?.email || '',
-                code: c.code || '',
-                city: c.city || '',
-                phone: c.phone || '',
                 status: c.user?.status || 'ACTIVE'
               })
             }
@@ -4106,19 +3972,18 @@ export function AdminAffiliatedColleges() {
     }
   ];
 
-  const byCollege = placementsData?.byCollege || [];
-  const byYear = placementsData?.byYear || [];
-
   return (
     <>
       <PageHeading
         eyebrow="Affiliated Institutions Network"
-        title="Affiliated Colleges & Placements"
-        description="Provision college login credentials and monitor placed student records reported across all affiliated colleges."
+        title="Affiliated Colleges Monitoring"
+        description="Provision college login credentials and monitor Total No. of Students and No. of Students Placed across affiliated colleges."
         action={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <ExportButton
-              onClick={() => download(exportUrl(), 'affiliated_colleges_placements.xlsx')}
+              onClick={() =>
+                download('/admin/affiliated-colleges/export', 'affiliated_colleges_counts.xlsx')
+              }
             />
             <Button icon={PlusCircle} onClick={() => setCollegeModal({})}>
               Create College Login
@@ -4128,193 +3993,114 @@ export function AdminAffiliatedColleges() {
       />
 
       <Notice message={message} />
-      <Notice message={error || collegesError || placementsError} type="error" />
+      <Notice message={error || loadError} type="error" />
 
       <StatGrid items={statItems} />
 
+      {chartData.length > 0 && (
+        <Card title="College-wise Total Students vs Placed Students" style={{ marginTop: 20 }}>
+          <div style={{ width: '100%', height: 260 }}>
+            <ResponsiveContainer>
+              <BarChart data={chartData} margin={{ top: 10, right: 16, left: 0, bottom: 20 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Legend />
+                <Bar
+                  dataKey="totalStudents"
+                  name="Total No. of Students"
+                  fill="#132b4b"
+                  radius={[6, 6, 0, 0]}
+                />
+                <Bar
+                  dataKey="placedStudents"
+                  name="No. of Students Placed"
+                  fill="#0f766e"
+                  radius={[6, 6, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      )}
+
       <div className="filter-panel" style={{ marginTop: 20 }}>
         <div className="filter-pill-row">
-          <button
-            className={`filter-pill ${activeTab === 'MONITOR' ? 'active' : ''}`}
-            onClick={() => setActiveTab('MONITOR')}
-          >
-            <span>Monitor Placed Students</span>
-            <span className="pill-count">{allPlacements.length}</span>
-          </button>
-          <button
-            className={`filter-pill ${activeTab === 'COLLEGES' ? 'active' : ''}`}
-            onClick={() => setActiveTab('COLLEGES')}
-          >
-            <span>College Logins</span>
-            <span className="pill-count">{colleges.length}</span>
-          </button>
+          {[
+            { id: 'ALL', label: 'All Colleges' },
+            { id: 'ACTIVE', label: 'Active' },
+            { id: 'DISABLED', label: 'Disabled' }
+          ].map((t) => (
+            <button
+              key={t.id}
+              className={`filter-pill ${statusTab === t.id ? 'active' : ''}`}
+              onClick={() => setStatusTab(t.id)}
+            >
+              <span>{t.label}</span>
+              <span className="pill-count">{tabCounts[t.id] ?? 0}</span>
+            </button>
+          ))}
         </div>
 
-        {activeTab === 'MONITOR' ? (
-          <>
-            <div className="filter-inputs-grid">
-              <div className="filter-search-wrap">
-                <Search size={15} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Search college, student, email, phone, company, role, location..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                {search && (
-                  <button className="filter-search-clear" onClick={() => setSearch('')}>
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
+        <div className="filter-inputs-grid">
+          <div className="filter-search-wrap">
+            <Search size={15} className="search-icon" />
+            <input
+              type="text"
+              placeholder="Search by college name or college mail..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search && (
+              <button className="filter-search-clear" onClick={() => setSearch('')}>
+                <X size={14} />
+              </button>
+            )}
+          </div>
 
-              <select
-                className="filter-dropdown"
-                value={collegeFilter}
-                onChange={(e) => setCollegeFilter(e.target.value)}
-              >
-                <option value="ALL">All Affiliated Colleges</option>
-                {colleges.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+          {isFiltered && (
+            <button
+              className="filter-reset-action"
+              onClick={() => {
+                setSearch('');
+                setStatusTab('ALL');
+              }}
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          )}
+        </div>
 
-              <select
-                className="filter-dropdown"
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-              >
-                <option value="ALL">All Departments</option>
-                {departments.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                className="filter-dropdown"
-                value={yearFilter}
-                onChange={(e) => setYearFilter(e.target.value)}
-              >
-                <option value="ALL">All Passing Years</option>
-                {years.map((y) => (
-                  <option key={y} value={String(y)}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-
-              {isPlacementFiltered && (
-                <button className="filter-reset-action" onClick={resetPlacementFilters}>
-                  <RotateCcw size={13} /> Reset Filters
-                </button>
-              )}
-            </div>
-
-            <div className="filter-meta-bar">
-              <span>
-                Showing <strong>{filteredPlacements.length}</strong> of{' '}
-                <strong>{allPlacements.length}</strong> placed student records
-              </span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="filter-inputs-grid">
-              <div className="filter-search-wrap">
-                <Search size={15} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Search college name, email, code, city..."
-                  value={collegeSearch}
-                  onChange={(e) => setCollegeSearch(e.target.value)}
-                />
-                {collegeSearch && (
-                  <button className="filter-search-clear" onClick={() => setCollegeSearch('')}>
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
-
-              <select
-                className="filter-dropdown"
-                value={collegeStatusTab}
-                onChange={(e) => setCollegeStatusTab(e.target.value)}
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="ACTIVE">Active Only</option>
-                <option value="DISABLED">Disabled</option>
-              </select>
-            </div>
-          </>
-        )}
+        <div className="filter-meta-bar">
+          <span>
+            Showing <strong>{filteredColleges.length}</strong> of <strong>{colleges.length}</strong>{' '}
+            affiliated colleges
+          </span>
+        </div>
       </div>
 
-      {activeTab === 'MONITOR' ? (
-        <>
-          {(byCollege.length > 0 || byYear.length > 0) && (
-            <div className="split-grid" style={{ marginBottom: 20 }}>
-              <Card title="Placements by Affiliated College">
-                <div style={{ width: '100%', height: 240 }}>
-                  <ResponsiveContainer>
-                    <BarChart data={byCollege.slice(0, 8)} margin={{ top: 10, right: 16, left: 0, bottom: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                      <Tooltip />
-                      <Bar dataKey="count" name="Placed Students" fill="#132b4b" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </Card>
-              <Card title="Placements by Passing Year">
-                <div style={{ width: '100%', height: 240 }}>
-                  <ResponsiveContainer>
-                    <BarChart data={byYear} margin={{ top: 10, right: 16, left: 0, bottom: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                      <Tooltip />
-                      <Bar dataKey="count" name="Placed Students" fill="#0f766e" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </Card>
-            </div>
-          )}
-
-          {placementsLoading ? (
-            <Loading />
-          ) : filteredPlacements.length === 0 ? (
-            <Card>
-              <Empty
-                icon={GraduationCap}
-                title="No affiliated college placement records match"
-                text="Create an affiliated college login so colleges can submit their placed students, or clear your filters."
-              />
-            </Card>
-          ) : (
-            <Card>
-              <DataTable rows={filteredPlacements} columns={placementColumns} />
-            </Card>
-          )}
-        </>
-      ) : collegesLoading ? (
+      {loading ? (
         <Loading />
       ) : filteredColleges.length === 0 ? (
         <Card>
           <Empty
             icon={Building2}
-            title="No affiliated colleges registered"
-            text='Click "Create College Login" with College Name, College Mail, and Initial Password.'
+            title={
+              colleges.length === 0
+                ? 'No affiliated colleges registered'
+                : 'No matching colleges found'
+            }
+            text={
+              colleges.length === 0
+                ? 'Click "Create College Login" with College Name, College Mail, and Initial Password.'
+                : 'Try adjusting your search or status filter.'
+            }
           />
         </Card>
       ) : (
         <Card>
-          <DataTable rows={filteredColleges} columns={collegeColumns} />
+          <DataTable rows={filteredColleges} columns={columns} />
         </Card>
       )}
 
@@ -4327,9 +4113,9 @@ export function AdminAffiliatedColleges() {
             title={
               collegeModal.id
                 ? `Updating ${collegeModal.name}`
-                : 'College Credentials & Basic Profile'
+                : 'Enter College Name, College Mail & Initial Password'
             }
-            fields={collegeModal.id ? editCollegeFields : createCollegeFields}
+            fields={collegeModal.id ? editFields : createFields}
             initial={collegeModal}
             submitLabel={collegeModal.id ? 'Save Changes' : 'Create College Login'}
             onSave={(vals) =>
@@ -4342,14 +4128,20 @@ export function AdminAffiliatedColleges() {
               setCollegeModal(null);
               if (saved) {
                 setMessage(wasEdit ? 'Affiliated college updated' : 'Affiliated college login created');
-                if (!wasEdit) setActiveTab('COLLEGES');
-                reloadColleges();
-                reloadPlacements();
+                reload();
               }
             }}
           />
           {collegeModal.id && (
-            <div style={{ marginTop: 20, paddingTop: 15, borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end' }}>
+            <div
+              style={{
+                marginTop: 20,
+                paddingTop: 15,
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'flex-end'
+              }}
+            >
               <Button
                 variant="danger"
                 icon={Trash2}
@@ -4388,18 +4180,12 @@ export function AdminAffiliatedColleges() {
               setResetModal(null);
               if (saved) {
                 setMessage(`Password reset for ${targetName}`);
-                reloadColleges();
+                reload();
               }
             }}
           />
         </Modal>
       )}
-
-      <PlacementDetailModal
-        record={detailRow}
-        showCollege
-        onClose={() => setDetailRow(null)}
-      />
     </>
   );
 }
