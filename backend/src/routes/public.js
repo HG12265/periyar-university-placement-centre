@@ -53,4 +53,25 @@ r.get(
   })
 );
 
+/**
+ * GET /api/public/other-opportunities
+ * Returns active, non-expired Other Job Opportunities posted by Admin for the Home Page.
+ */
+r.get(
+  '/other-opportunities',
+  asyncRoute(async (req, res) => {
+    const now = new Date();
+    const items = await db.otherOpportunity.findMany({
+      where: {
+        active: true,
+        OR: [{ deadline: null }, { deadline: { gte: now } }]
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 24
+    });
+
+    res.json(items);
+  })
+);
+
 export default r;

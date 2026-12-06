@@ -51,7 +51,13 @@ import {
 } from '../lib/excel.js';
 import { buildInstitutionalAnalytics } from '../lib/analytics.js';
 import { exportCollegesWorkbook } from '../lib/affiliated.js';
-import { driveInclude, exportDriveAttendanceWorkbook } from '../lib/drives.js';
+import {
+  driveInclude,
+  parseDrivePayload,
+  notifyDriveAudience,
+  exportDriveAttendanceWorkbook,
+  parseOtherOpportunityPayload
+} from '../lib/drives.js';
 
 const r = Router();
 
@@ -382,6 +388,28 @@ r.patch(
 
     await audit(req.user.id, 'UPDATE', 'company', item.id);
     res.json({ message: 'Company updated' });
+  })
+);
+
+r.post(
+  '/companies/:id/reset-password',
+  asyncRoute(async (req, res) => {
+    const item = await db.company.findUnique({ where: { id: req.params.id } });
+    if (!item) fail(404, 'Company not found');
+
+    const passwordHash = await bcrypt.hash(strongPassword(req.body.password), 12);
+    await db.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: item.userId },
+        data: { passwordHash, mustChangePassword: true, status: 'ACTIVE' }
+      });
+      await tx.session.deleteMany({ where: { userId: item.userId } });
+    });
+
+    await audit(req.user.id, 'RESET_PASSWORD', 'company', item.id, { name: item.name });
+    res.json({
+      message: `Password reset for "${item.name}"; recruiter must set a new password on next sign-in`
+    });
   })
 );
 
@@ -1299,6 +1327,124 @@ r.get(
 );
 
 r.get(
+  '/drives/jobs',
+  asyncRoute(async (req, res) => {
+    const jobs = await db.job.findMany({
+      where: { approval: 'APPROVED', archived: false },
+      include: {
+        ...jobInclude,
+        departments: { include: { department: true } },
+        programmes: { include: { programme: true } },
+        _count: { select: { applications: true, drives: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(jobs);
+  })
+);
+
+r.post(
+  '/jobs/:jobId/drives',
+  asyncRoute(async (req, res) => {
+    const job = await db.job.findUnique({
+      where: { id: req.params.jobId },
+      include: {
+        company: { select: { id: true, name: true } },
+        departments: { include: { department: true } },
+        programmes: { include: { programme: true } },
+        years: true
+      }
+    });
+
+    if (!job) fail(404, 'Job not found');
+    if (job.archived) fail(409, 'Archived jobs cannot schedule a placement drive');
+    if (job.approval !== 'APPROVED') {
+      fail(409, 'Only admin-approved jobs can schedule a placement drive');
+    }
+
+    const data = parseDrivePayload(req.body, `${job.company.name} — ${job.title} Drive`);
+    const drive = await db.placementDrive.create({
+      data: {
+        jobId: job.id,
+        companyId: job.companyId,
+        title: data.title,
+        driveDate: data.driveDate,
+        venue: data.venue,
+        notes: data.notes,
+        status: 'SCHEDULED'
+      },
+      include: driveInclude
+    });
+
+    const notifyStats = await notifyDriveAudience(job, drive, job.company.name, 'SCHEDULED');
+
+    await audit(req.user.id, 'CREATE_DRIVE', 'placementDrive', drive.id, {
+      jobId: job.id,
+      companyId: job.companyId,
+      notified: notifyStats.totalNotified
+    });
+
+    res.status(201).json({
+      message: `Placement drive scheduled! Notifications sent to ${notifyStats.totalNotified} recipients (${notifyStats.students} students, ${notifyStats.coordinators} coordinators, ${notifyStats.admins} admins).`,
+      drive,
+      notifyStats
+    });
+  })
+);
+
+r.patch(
+  '/drives/:id',
+  asyncRoute(async (req, res) => {
+    const existing = await db.placementDrive.findUnique({
+      where: { id: req.params.id },
+      include: {
+        job: {
+          include: {
+            company: { select: { name: true } },
+            departments: { include: { department: true } },
+            programmes: { include: { programme: true } },
+            years: true
+          }
+        }
+      }
+    });
+    if (!existing) fail(404, 'Placement drive not found');
+
+    const data = parseDrivePayload(req.body, existing.title);
+    const updated = await db.placementDrive.update({
+      where: { id: existing.id },
+      data,
+      include: driveInclude
+    });
+
+    const action = data.status === 'CANCELLED' ? 'CANCELLED' : 'UPDATED';
+    await notifyDriveAudience(existing.job, updated, existing.job.company.name, action);
+
+    await audit(req.user.id, 'UPDATE_DRIVE', 'placementDrive', updated.id, { status: data.status });
+    res.json({
+      message: 'Placement drive updated and notifications sent',
+      drive: updated
+    });
+  })
+);
+
+r.delete(
+  '/drives/:id',
+  asyncRoute(async (req, res) => {
+    const existing = await db.placementDrive.findUnique({
+      where: { id: req.params.id }
+    });
+    if (!existing) fail(404, 'Placement drive not found');
+
+    await db.placementDrive.delete({ where: { id: existing.id } });
+    await audit(req.user.id, 'DELETE_DRIVE', 'placementDrive', existing.id, {
+      title: existing.title
+    });
+    res.json({ message: 'Placement drive removed' });
+  })
+);
+
+r.get(
   '/drives/:id',
   asyncRoute(async (req, res) => {
     const drive = await db.placementDrive.findUnique({
@@ -1503,6 +1649,77 @@ r.get(
 
     const rows = await attendanceRowsForDrive(drive);
     await exportDriveAttendanceWorkbook(res, drive, rows);
+  })
+);
+
+// ----------------------------------------------------------------------------
+// 12. OTHER JOB OPPORTUNITIES (ADMIN POSTED -> PUBLIC HOME PAGE SHOWCASE)
+// ----------------------------------------------------------------------------
+r.get(
+  '/other-opportunities',
+  asyncRoute(async (req, res) => {
+    const items = await db.otherOpportunity.findMany({
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(items);
+  })
+);
+
+r.post(
+  '/other-opportunities',
+  asyncRoute(async (req, res) => {
+    const data = parseOtherOpportunityPayload(req.body);
+    const created = await db.otherOpportunity.create({ data });
+
+    await audit(req.user.id, 'CREATE', 'otherOpportunity', created.id, {
+      title: created.title,
+      organization: created.organization
+    });
+    res.status(201).json({
+      message: `Job opportunity "${created.title}" published`,
+      item: created
+    });
+  })
+);
+
+r.patch(
+  '/other-opportunities/:id',
+  asyncRoute(async (req, res) => {
+    const existing = await db.otherOpportunity.findUnique({
+      where: { id: req.params.id }
+    });
+    if (!existing) fail(404, 'Job opportunity not found');
+
+    const data = parseOtherOpportunityPayload({ ...existing, ...req.body });
+    const updated = await db.otherOpportunity.update({
+      where: { id: existing.id },
+      data
+    });
+
+    await audit(req.user.id, 'UPDATE', 'otherOpportunity', updated.id, {
+      title: updated.title,
+      active: updated.active
+    });
+    res.json({
+      message: 'Job opportunity updated',
+      item: updated
+    });
+  })
+);
+
+r.delete(
+  '/other-opportunities/:id',
+  asyncRoute(async (req, res) => {
+    const existing = await db.otherOpportunity.findUnique({
+      where: { id: req.params.id }
+    });
+    if (!existing) fail(404, 'Job opportunity not found');
+
+    await db.otherOpportunity.delete({ where: { id: existing.id } });
+    await audit(req.user.id, 'DELETE', 'otherOpportunity', existing.id, {
+      title: existing.title
+    });
+    res.json({ message: `Removed job opportunity "${existing.title}"` });
   })
 );
 

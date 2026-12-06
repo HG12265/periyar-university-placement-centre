@@ -81,7 +81,9 @@ export const menus = {
     ['students', 'Students', '/admin/students'],
     ['companies', 'Companies', '/admin/companies'],
     ['approvals', 'Job Approvals', '/admin/job-approvals'],
+    ['calendar', 'Create Drive', '/admin/create-drive'],
     ['attend', 'Drive Attend', '/admin/drive-attend'],
+    ['jobs', 'Other Job Opportunity', '/admin/other-opportunities'],
     ['departments', 'Departments', '/admin/departments'],
     ['coordinators', 'Coordinators', '/admin/coordinators'],
     ['colleges', 'Affiliated Colleges', '/admin/affiliated-colleges'],
@@ -115,7 +117,6 @@ export const menus = {
     ['dashboard', 'Dashboard', '/company/dashboard'],
     ['profile', 'Company Profile', '/company/dashboard/profile'],
     ['jobs', 'Job Postings', '/company/dashboard/post-job'],
-    ['calendar', 'Create Drive', '/company/dashboard/create-drive'],
     ['students', 'Applicants', '/company/dashboard/applicants'],
     ['reports', 'Recruitment Reports', '/company/dashboard/report']
   ],

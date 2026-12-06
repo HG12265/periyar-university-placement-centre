@@ -24,7 +24,10 @@ import {
   Calendar,
   UserCheck,
   ArrowLeft,
-  CheckCircle2
+  CheckCircle2,
+  Pencil,
+  ExternalLink,
+  BriefcaseBusiness
 } from 'lucide-react';
 import {
   BarChart,
@@ -54,6 +57,7 @@ import {
   ExportButton,
   DateFmt,
   formatDateTime,
+  toLocalDateTimeInput,
   driveTargetLabel,
   DriveStatusBadge,
   AnnouncementAttachment,
@@ -673,8 +677,9 @@ export function Companies() {
   const initialTab = searchParams.get('tab') || 'ALL';
   const { data, loading, reload } = useLoad('/admin/companies');
   const [modal, setModal] = useState(null);
+  const [resetModal, setResetModal] = useState(null);
   const [profileCompany, setProfileCompany] = useState(null);
-  const { execute, message, error } = useAction();
+  const { execute, message, setMessage, error } = useAction();
 
   // Filters State
   const [search, setSearch] = useState('');
@@ -777,6 +782,13 @@ export function Companies() {
           </button>
           <button className="mini-btn" onClick={() => setModal(r)}>
             Manage
+          </button>
+          <button
+            className="mini-btn"
+            title="Reset recruiter password"
+            onClick={() => setResetModal(r)}
+          >
+            <KeyRound size={13} /> Reset Password
           </button>
           <button
             className="mini-btn danger"
@@ -987,6 +999,35 @@ export function Companies() {
           company={profileCompany}
           onClose={() => setProfileCompany(null)}
         />
+      )}
+      {resetModal && (
+        <Modal title="Reset Company Password" onClose={() => setResetModal(null)}>
+          <CrudForm
+            title={`Set temporary initial password for ${resetModal.name}`}
+            fields={[
+              {
+                name: 'password',
+                label: 'New Initial Password',
+                type: 'password',
+                required: true,
+                placeholder: 'Minimum 6 characters'
+              }
+            ]}
+            initial={{ password: '' }}
+            submitLabel="Reset Password"
+            onSave={(vals) =>
+              api.post(`/admin/companies/${resetModal.id}/reset-password`, vals)
+            }
+            onClose={(saved) => {
+              const companyName = resetModal?.name || 'company';
+              setResetModal(null);
+              if (saved) {
+                setMessage(`Password reset for "${companyName}". Recruiter must change it on next login.`);
+                reload();
+              }
+            }}
+          />
+        </Modal>
       )}
     </>
   );
@@ -4901,6 +4942,824 @@ export function AdminDriveAttend() {
             ]}
           />
         </Card>
+      )}
+    </>
+  );
+}
+
+/**
+ * -----------------------------------------------------------------------------
+ * 11. AdminCreateDrive
+ * -----------------------------------------------------------------------------
+ * Admin schedules placement drives for Admin-approved company jobs and triggers
+ * automatic notifications to Admins, Eligible Coordinators & Eligible Students.
+ */
+export function AdminCreateDrive() {
+  const {
+    data: jobsData,
+    loading: jobsLoading,
+    error: jobsError,
+    reload: reloadJobs
+  } = useLoad('/admin/drives/jobs');
+  const {
+    data: drivesData,
+    loading: drivesLoading,
+    error: drivesError,
+    reload: reloadDrives
+  } = useLoad('/admin/drives');
+  const { execute, message, setMessage, error } = useAction();
+
+  const [companyFilter, setCompanyFilter] = useState('ALL');
+  const [jobSearch, setJobSearch] = useState('');
+  const [driveModal, setDriveModal] = useState(null);
+  const [modalError, setModalError] = useState('');
+  const [modalBusy, setModalBusy] = useState(false);
+
+  const jobs = jobsData || [];
+  const drives = drivesData || [];
+
+  const companyOptions = [...new Map(
+    jobs.filter((j) => j.company).map((j) => [j.company.id, j.company.name])
+  ).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+
+  const filteredJobs = jobs.filter((j) => {
+    if (companyFilter !== 'ALL' && j.company?.id !== companyFilter) return false;
+    const q = jobSearch.trim().toLowerCase();
+    if (!q) return true;
+    return [j.title, j.company?.name, j.location, j.jobType]
+      .filter(Boolean)
+      .some((v) => v.toLowerCase().includes(q));
+  });
+
+  const scheduledCount = drives.filter((d) => d.status === 'SCHEDULED').length;
+  const totalAttended = drives.reduce((sum, d) => sum + (d._count?.attendances || 0), 0);
+
+  const statItems = [
+    { value: jobs.length, label: 'Approved Jobs', icon: 'approvals', note: 'Ready to schedule drive' },
+    { value: drives.length, label: 'Total Drives', icon: 'calendar', note: 'All scheduled drives' },
+    { value: scheduledCount, label: 'Upcoming / Active', icon: 'jobs', note: 'Scheduled drives' },
+    { value: totalAttended, label: 'Total Attended', icon: 'students', note: 'Marked in Drive Attend' }
+  ];
+
+  function openScheduleForJob(job) {
+    setModalError('');
+    setDriveModal({
+      mode: 'CREATE',
+      job,
+      title: `${job.company?.name || 'Company'} — ${job.title} Drive`,
+      driveDate: '',
+      venue: job.location || 'Periyar University Placement Hall',
+      notes: '',
+      status: 'SCHEDULED'
+    });
+  }
+
+  function openEditDrive(drive) {
+    setModalError('');
+    setDriveModal({
+      mode: 'EDIT',
+      drive,
+      job: drive.job,
+      title: drive.title,
+      driveDate: toLocalDateTimeInput(drive.driveDate),
+      venue: drive.venue,
+      notes: drive.notes || '',
+      status: drive.status || 'SCHEDULED'
+    });
+  }
+
+  async function submitDriveModal(e) {
+    e.preventDefault();
+    setModalError('');
+    if (!driveModal.driveDate) {
+      setModalError('Please select Drive Date & Time');
+      return;
+    }
+
+    const isoDate = new Date(driveModal.driveDate);
+    if (Number.isNaN(isoDate.getTime())) {
+      setModalError('Invalid Drive Date & Time');
+      return;
+    }
+
+    const payload = {
+      title: driveModal.title,
+      driveDate: isoDate.toISOString(),
+      venue: driveModal.venue,
+      notes: driveModal.notes,
+      ...(driveModal.mode === 'EDIT' ? { status: driveModal.status } : {})
+    };
+
+    setModalBusy(true);
+    try {
+      const res =
+        driveModal.mode === 'EDIT'
+          ? await api.patch(`/admin/drives/${driveModal.drive.id}`, payload)
+          : await api.post(`/admin/jobs/${driveModal.job.id}/drives`, payload);
+      setMessage(res.data?.message || 'Placement drive saved');
+      setDriveModal(null);
+      reloadDrives();
+      reloadJobs();
+    } catch (err) {
+      setModalError(errorText(err));
+    } finally {
+      setModalBusy(false);
+    }
+  }
+
+  if (jobsLoading && drivesLoading) return <Loading />;
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="Campus Drive Scheduling"
+        title="Create Placement Drive"
+        description="Select any Admin-approved company job posting below to schedule a placement drive. Eligible students, department coordinators, and admins will be notified automatically."
+      />
+
+      <Notice message={message} />
+      <Notice message={error || jobsError || drivesError} type="error" />
+
+      <StatGrid items={statItems} />
+
+      <Card title="1. Select Approved Company Job to Schedule Drive" style={{ marginTop: 20 }}>
+        <div className="filter-inputs-grid" style={{ marginBottom: 14 }}>
+          <div className="filter-search-wrap">
+            <Search size={15} className="search-icon" />
+            <input
+              type="text"
+              placeholder="Search approved job title, company, or location..."
+              value={jobSearch}
+              onChange={(e) => setJobSearch(e.target.value)}
+            />
+            {jobSearch && (
+              <button className="filter-search-clear" onClick={() => setJobSearch('')}>
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <select
+            className="filter-dropdown"
+            value={companyFilter}
+            onChange={(e) => setCompanyFilter(e.target.value)}
+          >
+            <option value="ALL">All Companies</option>
+            {companyOptions.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+
+          {(jobSearch || companyFilter !== 'ALL') && (
+            <button
+              className="filter-reset-action"
+              onClick={() => {
+                setJobSearch('');
+                setCompanyFilter('ALL');
+              }}
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          )}
+        </div>
+
+        {jobsLoading ? (
+          <Loading />
+        ) : filteredJobs.length === 0 ? (
+          <Empty
+            icon={BriefcaseBusiness}
+            title={
+              jobs.length === 0
+                ? 'No approved company jobs available'
+                : 'No matching approved jobs'
+            }
+            text={
+              jobs.length === 0
+                ? 'Approve company job postings under Job Approvals first to schedule a drive.'
+                : 'Clear your company filter or search query.'
+            }
+          />
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+              gap: 14
+            }}
+          >
+            {filteredJobs.map((job) => (
+              <div
+                key={job.id}
+                onClick={() => openScheduleForJob(job)}
+                style={{
+                  border: '1.5px solid #cbd5e1',
+                  borderRadius: 12,
+                  padding: 16,
+                  background: '#ffffff',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 12
+                }}
+              >
+                <div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: '#0f766e',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.03em'
+                    }}
+                  >
+                    {job.company?.name || 'Recruiter'}
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      marginTop: 4
+                    }}
+                  >
+                    <strong style={{ fontSize: 15.5, color: '#0f172a' }}>{job.title}</strong>
+                    <Badge value={job.active ? 'ACTIVE' : 'DISABLED'} />
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#475569', marginTop: 6 }}>
+                    {job.jobType} • {job.location} • Target: <strong>{driveTargetLabel(job)}</strong>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+                    {job._count?.applications ?? 0} applications • {job._count?.drives ?? 0}{' '}
+                    drives scheduled
+                  </div>
+                </div>
+
+                <Button
+                  icon={Calendar}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openScheduleForJob(job);
+                  }}
+                >
+                  Schedule Drive
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card title="2. Scheduled Placement Drives" style={{ marginTop: 20 }}>
+        {drivesLoading ? (
+          <Loading />
+        ) : drives.length === 0 ? (
+          <Empty
+            icon={Calendar}
+            title="No drives scheduled yet"
+            text="Select any approved company job card above to schedule a placement drive."
+          />
+        ) : (
+          <DataTable
+            rows={drives}
+            columns={[
+              {
+                key: 'company',
+                label: 'Company & Drive',
+                render: (d) => (
+                  <div>
+                    <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                      {d.company?.name || '—'}
+                    </div>
+                    <div style={{ fontSize: 13, color: '#334155', fontWeight: 500 }}>
+                      {d.title}
+                    </div>
+                  </div>
+                )
+              },
+              {
+                key: 'job',
+                label: 'Job & Eligible Depts',
+                render: (d) => (
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{d.job?.title || '—'}</div>
+                    <div style={{ fontSize: 12, color: '#64748b' }}>{driveTargetLabel(d.job)}</div>
+                  </div>
+                )
+              },
+              {
+                key: 'driveDate',
+                label: 'Date & Time',
+                render: (d) => (
+                  <span style={{ fontWeight: 600, color: '#102a43' }}>
+                    {formatDateTime(d.driveDate)}
+                  </span>
+                )
+              },
+              { key: 'venue', label: 'Venue' },
+              {
+                key: 'status',
+                label: 'Status',
+                render: (d) => <DriveStatusBadge status={d.status} />
+              },
+              {
+                key: 'attended',
+                label: 'Attended',
+                render: (d) => (
+                  <span style={{ fontWeight: 700, color: '#0f766e' }}>
+                    {d._count?.attendances ?? 0} Students
+                  </span>
+                )
+              },
+              {
+                key: 'id',
+                label: 'Actions',
+                render: (d) => (
+                  <div className="mini-actions">
+                    <button className="mini-btn primary" onClick={() => openEditDrive(d)}>
+                      <Pencil size={13} /> Edit
+                    </button>
+                    <button
+                      className="mini-btn danger"
+                      onClick={async () => {
+                        if (
+                          confirm(
+                            `Delete placement drive "${d.title}"? Attendance records for this drive will also be removed.`
+                          )
+                        ) {
+                          const res = await execute(() => api.delete(`/admin/drives/${d.id}`));
+                          if (res) {
+                            reloadDrives();
+                            reloadJobs();
+                          }
+                        }
+                      }}
+                    >
+                      <Trash2 size={13} /> Delete
+                    </button>
+                  </div>
+                )
+              }
+            ]}
+          />
+        )}
+      </Card>
+
+      {driveModal && (
+        <Modal
+          title={
+            driveModal.mode === 'EDIT'
+              ? 'Update Placement Drive'
+              : `Schedule Drive — ${driveModal.job?.company?.name || ''}`
+          }
+          onClose={() => setDriveModal(null)}
+        >
+          <form onSubmit={submitDriveModal}>
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                marginBottom: 14,
+                fontSize: 13
+              }}
+            >
+              <div>
+                <strong>Company & Job:</strong> {driveModal.job?.company?.name} —{' '}
+                {driveModal.job?.title}
+              </div>
+              <div style={{ color: '#475569', marginTop: 2 }}>
+                <strong>Notification Targets:</strong> University Admins +{' '}
+                {driveTargetLabel(driveModal.job)} Coordinators & Eligible Students
+              </div>
+            </div>
+
+            <div className="field-grid">
+              <label className="form-field field-wide">
+                <span>
+                  Drive Title / Round <em>*</em>
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={driveModal.title}
+                  onChange={(e) => setDriveModal((m) => ({ ...m, title: e.target.value }))}
+                  placeholder="e.g. Zoho On-Campus Technical Drive"
+                />
+              </label>
+
+              <label className="form-field">
+                <span>
+                  Drive Date & Time <em>*</em>
+                </span>
+                <input
+                  type="datetime-local"
+                  required
+                  value={driveModal.driveDate}
+                  onChange={(e) => setDriveModal((m) => ({ ...m, driveDate: e.target.value }))}
+                />
+              </label>
+
+              <label className="form-field">
+                <span>
+                  Venue / Location <em>*</em>
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={driveModal.venue}
+                  onChange={(e) => setDriveModal((m) => ({ ...m, venue: e.target.value }))}
+                  placeholder="e.g. Placement Seminar Hall / Online"
+                />
+              </label>
+
+              {driveModal.mode === 'EDIT' && (
+                <label className="form-field field-wide">
+                  <span>Drive Status</span>
+                  <select
+                    value={driveModal.status}
+                    onChange={(e) => setDriveModal((m) => ({ ...m, status: e.target.value }))}
+                  >
+                    <option value="SCHEDULED">Scheduled</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="CANCELLED">Cancelled</option>
+                  </select>
+                </label>
+              )}
+
+              <label className="form-field field-wide">
+                <span>Instructions / Reporting Notes</span>
+                <textarea
+                  rows={3}
+                  value={driveModal.notes}
+                  onChange={(e) => setDriveModal((m) => ({ ...m, notes: e.target.value }))}
+                  placeholder="Reporting time, dress code, resume copies / ID card..."
+                />
+              </label>
+            </div>
+
+            <Notice type="error" message={modalError} />
+
+            <div className="form-actions">
+              <Button variant="ghost" onClick={() => setDriveModal(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" icon={Calendar} disabled={modalBusy}>
+                {modalBusy
+                  ? 'Saving & Notifying...'
+                  : driveModal.mode === 'EDIT'
+                    ? 'Update Drive & Notify'
+                    : 'Create Drive & Send Notifications'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/**
+ * -----------------------------------------------------------------------------
+ * 12. AdminOtherOpportunities
+ * -----------------------------------------------------------------------------
+ * Admin posts external / university-shared job opportunities apart from company jobs;
+ * active opportunities automatically appear on the public Home Page.
+ */
+export function AdminOtherOpportunities() {
+  const { data, loading, error: loadError, reload } = useLoad('/admin/other-opportunities');
+  const { execute, message, setMessage, error } = useAction();
+
+  const [modal, setModal] = useState(null);
+  const [search, setSearch] = useState('');
+  const [tab, setTab] = useState('ALL');
+
+  const items = data || [];
+  const now = new Date();
+
+  const isExpired = (r) => Boolean(r.deadline && new Date(r.deadline) < now);
+  const isLive = (r) => Boolean(r.active && !isExpired(r));
+
+  const tabCounts = {
+    ALL: items.length,
+    LIVE: items.filter(isLive).length,
+    HIDDEN: items.filter((r) => !r.active).length,
+    EXPIRED: items.filter((r) => r.active && isExpired(r)).length
+  };
+
+  const filtered = items.filter((r) => {
+    if (tab === 'LIVE' && !isLive(r)) return false;
+    if (tab === 'HIDDEN' && r.active) return false;
+    if (tab === 'EXPIRED' && !(r.active && isExpired(r))) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return [r.title, r.organization, r.jobType, r.location, r.eligibility, r.salary]
+      .filter(Boolean)
+      .some((v) => v.toLowerCase().includes(q));
+  });
+
+  const statItems = [
+    { value: items.length, label: 'Total Posted', icon: 'jobs', note: 'All external job posts' },
+    { value: tabCounts.LIVE, label: 'Live on Home Page', icon: 'approvals', note: 'Visible to all visitors' },
+    { value: tabCounts.HIDDEN, label: 'Hidden / Draft', icon: 'departments', note: 'Not shown on Home Page' },
+    { value: tabCounts.EXPIRED, label: 'Past Deadline', icon: 'calendar', note: 'Auto-hidden from Home Page' }
+  ];
+
+  const fields = [
+    {
+      name: 'title',
+      label: 'Job Role / Opportunity Title',
+      required: true,
+      placeholder: 'e.g. Off-Campus Graduate Trainee / TNPSC / Apprenticeship'
+    },
+    {
+      name: 'organization',
+      label: 'Company / Organization Name',
+      required: true,
+      placeholder: 'e.g. TCS / Infosys / Tamil Nadu Govt'
+    },
+    {
+      name: 'jobType',
+      label: 'Opportunity Type',
+      placeholder: 'e.g. Off-Campus, Full Time, Internship, Govt / PSU, Walk-in'
+    },
+    { name: 'location', label: 'Location', placeholder: 'e.g. Chennai / Bengaluru / Remote' },
+    { name: 'salary', label: 'Salary / Stipend', placeholder: 'e.g. 4.5 LPA or ₹25,000/month' },
+    {
+      name: 'eligibility',
+      label: 'Eligibility Criteria',
+      placeholder: 'e.g. Any UG / PG 2025 & 2026 Batch'
+    },
+    { name: 'deadline', label: 'Last Date to Apply (Optional)', type: 'date' },
+    {
+      name: 'applyLink',
+      label: 'External Apply Link (URL)',
+      type: 'url',
+      placeholder: 'https://careers.company.com/apply'
+    },
+    {
+      name: 'active',
+      label: 'Home Page Visibility',
+      type: 'select',
+      options: [
+        { label: 'Active — Show on Home Page', value: 'true' },
+        { label: 'Hidden — Do not show', value: 'false' }
+      ]
+    },
+    {
+      name: 'description',
+      label: 'Job Description & Instructions',
+      type: 'textarea',
+      wide: true,
+      rows: 4,
+      placeholder: 'Selection process, documents required, how to apply...'
+    }
+  ];
+
+  const columns = [
+    {
+      key: 'title',
+      label: 'Job Role & Organization',
+      render: (r) => (
+        <div>
+          <div style={{ fontWeight: 700, color: '#0f172a' }}>{r.title}</div>
+          <div style={{ fontSize: 12.5, color: '#0f766e', fontWeight: 600 }}>{r.organization}</div>
+          <div style={{ fontSize: 12, color: '#64748b' }}>
+            {[r.jobType, r.location, r.salary].filter(Boolean).join(' • ') || '—'}
+          </div>
+        </div>
+      )
+    },
+    {
+      key: 'eligibility',
+      label: 'Eligibility & Link',
+      render: (r) => (
+        <div>
+          <div style={{ fontSize: 13 }}>{r.eligibility || 'Open to eligible candidates'}</div>
+          {r.applyLink && (
+            <a
+              href={r.applyLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 12,
+                color: '#1d4ed8',
+                marginTop: 4,
+                fontWeight: 600
+              }}
+            >
+              Apply Link <ExternalLink size={12} />
+            </a>
+          )}
+        </div>
+      )
+    },
+    {
+      key: 'deadline',
+      label: 'Last Date',
+      render: (r) => (r.deadline ? <DateFmt value={r.deadline} /> : <span className="muted">No Expiry</span>)
+    },
+    {
+      key: 'status',
+      label: 'Home Page Status',
+      render: (r) => {
+        const state = !r.active ? 'HIDDEN' : isExpired(r) ? 'EXPIRED' : 'LIVE';
+        const style =
+          state === 'LIVE'
+            ? { bg: '#ecfdf5', color: '#065f46', border: '#a7f3d0', text: 'Live on Home' }
+            : state === 'EXPIRED'
+              ? { bg: '#fffbeb', color: '#b45309', border: '#fde68a', text: 'Expired' }
+              : { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1', text: 'Hidden' };
+        return (
+          <span
+            style={{
+              fontSize: 11.5,
+              padding: '3px 9px',
+              borderRadius: 999,
+              fontWeight: 700,
+              background: style.bg,
+              color: style.color,
+              border: `1px solid ${style.border}`
+            }}
+          >
+            {style.text}
+          </span>
+        );
+      }
+    },
+    {
+      key: 'id',
+      label: 'Actions',
+      render: (r) => (
+        <div className="mini-actions">
+          <button
+            className="mini-btn"
+            onClick={async () => {
+              const res = await execute(() =>
+                api.patch(`/admin/other-opportunities/${r.id}`, { active: !r.active })
+              );
+              if (res) reload();
+            }}
+          >
+            {r.active ? 'Hide' : 'Show'}
+          </button>
+          <button
+            className="mini-btn primary"
+            onClick={() =>
+              setModal({
+                ...r,
+                deadline: r.deadline ? new Date(r.deadline).toISOString().slice(0, 10) : '',
+                active: r.active ? 'true' : 'false'
+              })
+            }
+          >
+            <Pencil size={13} /> Edit
+          </button>
+          <button
+            className="mini-btn danger"
+            onClick={async () => {
+              if (confirm(`Delete opportunity "${r.title}"?`)) {
+                const res = await execute(() =>
+                  api.delete(`/admin/other-opportunities/${r.id}`)
+                );
+                if (res) reload();
+              }
+            }}
+          >
+            <Trash2 size={13} /> Delete
+          </button>
+        </div>
+      )
+    }
+  ];
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="Home Page Showcase"
+        title="Other Job Opportunity"
+        description="Post off-campus, walk-in, government, or external job opportunities independent of registered company logins. Active opportunities display directly on the Home Page."
+        action={
+          <Button
+            icon={PlusCircle}
+            onClick={() => setModal({ jobType: 'Off-Campus', active: 'true' })}
+          >
+            Post Job Opportunity
+          </Button>
+        }
+      />
+
+      <Notice message={message} />
+      <Notice message={error || loadError} type="error" />
+
+      <StatGrid items={statItems} />
+
+      <div className="filter-panel" style={{ marginTop: 20 }}>
+        <div className="filter-pill-row">
+          {[
+            { id: 'ALL', label: 'All Posted' },
+            { id: 'LIVE', label: 'Live on Home Page' },
+            { id: 'HIDDEN', label: 'Hidden' },
+            { id: 'EXPIRED', label: 'Expired' }
+          ].map((t) => (
+            <button
+              key={t.id}
+              className={`filter-pill ${tab === t.id ? 'active' : ''}`}
+              onClick={() => setTab(t.id)}
+            >
+              <span>{t.label}</span>
+              <span className="pill-count">{tabCounts[t.id] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="filter-inputs-grid">
+          <div className="filter-search-wrap">
+            <Search size={15} className="search-icon" />
+            <input
+              type="text"
+              placeholder="Search role, company, location, eligibility..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search && (
+              <button className="filter-search-clear" onClick={() => setSearch('')}>
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {(search || tab !== 'ALL') && (
+            <button
+              className="filter-reset-action"
+              onClick={() => {
+                setSearch('');
+                setTab('ALL');
+              }}
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          )}
+        </div>
+      </div>
+
+      {loading ? (
+        <Loading />
+      ) : filtered.length === 0 ? (
+        <Card>
+          <Empty
+            icon={BriefcaseBusiness}
+            title={
+              items.length === 0
+                ? 'No external job opportunities posted yet'
+                : 'No matching opportunities'
+            }
+            text='Click "Post Job Opportunity" to publish an off-campus / external opportunity on the main Home Page.'
+          />
+        </Card>
+      ) : (
+        <Card>
+          <DataTable rows={filtered} columns={columns} />
+        </Card>
+      )}
+
+      {modal && (
+        <Modal
+          title={modal.id ? 'Edit Job Opportunity' : 'Post Other Job Opportunity'}
+          wide
+          onClose={() => setModal(null)}
+        >
+          <CrudForm
+            title={
+              modal.id
+                ? `Updating ${modal.title}`
+                : 'Published active opportunities appear immediately on the Home Page'
+            }
+            fields={fields}
+            initial={modal}
+            submitLabel={modal.id ? 'Save Changes' : 'Publish to Home Page'}
+            onSave={(vals) => {
+              const payload = { ...vals, active: vals.active !== 'false' };
+              return modal.id
+                ? api.patch(`/admin/other-opportunities/${modal.id}`, payload)
+                : api.post('/admin/other-opportunities', payload);
+            }}
+            onClose={(saved) => {
+              const wasEdit = Boolean(modal?.id);
+              setModal(null);
+              if (saved) {
+                setMessage(wasEdit ? 'Job opportunity updated' : 'Job opportunity published to Home Page');
+                reload();
+              }
+            }}
+          />
+        </Modal>
       )}
     </>
   );

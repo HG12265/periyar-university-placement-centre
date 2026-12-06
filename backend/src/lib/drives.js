@@ -1,4 +1,4 @@
-import { db, fail, required, cleaned, toDate } from './core.js';
+import { db, fail, required, cleaned, toDate, urlOf } from './core.js';
 import { workbookResponse } from './excel.js';
 
 export const driveInclude = {
@@ -170,4 +170,51 @@ export async function exportDriveAttendanceWorkbook(res, drive, attendanceRows) 
 
   const safeTitle = `${drive.company?.name || 'Company'}_${drive.job?.title || 'Drive'}_Attendance`;
   await workbookResponse(res, safeTitle, headers, rows);
+}
+
+/**
+ * Validates Admin-posted Other Job Opportunity payloads for the Home Page showcase.
+ */
+export function parseOtherOpportunityPayload(body = {}) {
+  const title = required(body.title, 'Job Title / Role', 191);
+  const organization = required(body.organization, 'Company / Organization Name', 191);
+  const jobType = cleaned(body.jobType, 80) || 'Off-Campus';
+  const location = cleaned(body.location, 191) || null;
+  const salary = cleaned(body.salary, 120) || null;
+  const eligibility = cleaned(body.eligibility, 255) || null;
+  const applyLink = urlOf(cleaned(body.applyLink, 500));
+  const description = cleaned(body.description, 4000) || null;
+
+  let deadline = null;
+  if (body.deadline instanceof Date) {
+    deadline = Number.isNaN(body.deadline.getTime()) ? null : body.deadline;
+  } else {
+    const rawDeadline = cleaned(body.deadline, 60);
+    if (rawDeadline) {
+      deadline = /^\d{4}-\d{2}-\d{2}$/.test(rawDeadline)
+        ? toDate(`${rawDeadline}T18:29:59.999Z`)
+        : toDate(rawDeadline);
+    }
+  }
+
+  const active =
+    body.active === false ||
+    body.active === 'false' ||
+    body.active === 'INACTIVE' ||
+    body.active === 0
+      ? false
+      : true;
+
+  return {
+    title,
+    organization,
+    jobType,
+    location,
+    salary,
+    eligibility,
+    applyLink,
+    description,
+    deadline,
+    active
+  };
 }
