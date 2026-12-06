@@ -45,6 +45,7 @@ import {
   announcementInclude,
   studentAnnouncementsWhere
 } from '../lib/announcements.js';
+import { activeOtherOpportunities } from '../lib/drives.js';
 
 const r = Router();
 
@@ -673,6 +674,17 @@ r.get(
       orderBy: { createdAt: 'desc' }
     });
     res.json(announcements);
+  })
+);
+
+// ----------------------------------------------------------------------------
+// 9. OTHER JOB OPPORTUNITIES (ADMIN POSTED EXTERNAL / OFF-CAMPUS ROLES)
+// ----------------------------------------------------------------------------
+r.get(
+  '/other-opportunities',
+  asyncRoute(async (req, res) => {
+    const items = await activeOtherOpportunities();
+    res.json(items);
   })
 );
 

@@ -40,7 +40,11 @@ import {
   Globe,
   Users,
   AlertCircle,
-  XCircle
+  XCircle,
+  Search,
+  RotateCcw,
+  X,
+  Calendar
 } from 'lucide-react';
 import { api, fileUrl, errorText } from '../context/Auth.jsx';
 import {
@@ -61,7 +65,9 @@ import {
   DateFmt,
   AnnouncementAttachment,
   JobAttachment,
-  CompanyProfileModal
+  CompanyProfileModal,
+  OtherOpportunityCard,
+  OtherOpportunityModal
 } from '../components/UI.jsx';
 
 // ============================================================================
@@ -1840,6 +1846,154 @@ export function StudentAnnouncements() {
           {!(data || []).length && <Empty title="No announcements yet" />}
         </div>
       )}
+    </>
+  );
+}
+
+// ============================================================================
+// 9. OTHER JOB OPPORTUNITIES (ADMIN POSTED EXTERNAL / OFF-CAMPUS ROLES)
+// ============================================================================
+export function StudentOtherOpportunities() {
+  const { data, loading, error } = useLoad('/student/other-opportunities');
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [selectedOpp, setSelectedOpp] = useState(null);
+
+  const items = data || [];
+  const types = [...new Set(items.map((o) => o.jobType || 'Off-Campus'))];
+
+  const filtered = items.filter((o) => {
+    if (typeFilter !== 'ALL' && (o.jobType || 'Off-Campus') !== typeFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return [o.title, o.organization, o.location, o.salary, o.eligibility, o.description, o.jobType]
+      .filter(Boolean)
+      .some((v) => v.toLowerCase().includes(q));
+  });
+
+  if (loading) return <Loading />;
+  if (error) return <Notice type="error" message={error} />;
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="External & Off-Campus Careers"
+        title="Other Job Opportunities"
+        description="Explore verified off-campus drives, walk-ins, internships, and external job openings shared by the University Placement Cell."
+      />
+
+      <StatGrid
+        items={[
+          {
+            value: items.length,
+            label: 'Active Opportunities',
+            icon: 'globe',
+            note: 'Open external & off-campus postings'
+          },
+          {
+            value: items.filter((o) => o.attachmentFileId).length,
+            label: 'With Flyers / PDFs',
+            icon: 'resume',
+            note: 'Circulars & brochures available'
+          }
+        ]}
+      />
+
+      <div className="filter-panel" style={{ marginTop: 20 }}>
+        {types.length > 1 && (
+          <div className="filter-pill-row">
+            <button
+              className={`filter-pill ${typeFilter === 'ALL' ? 'active' : ''}`}
+              onClick={() => setTypeFilter('ALL')}
+            >
+              <span>All Types</span>
+              <span className="pill-count">{items.length}</span>
+            </button>
+            {types.map((t) => (
+              <button
+                key={t}
+                className={`filter-pill ${typeFilter === t ? 'active' : ''}`}
+                onClick={() => setTypeFilter(t)}
+              >
+                <span>{t}</span>
+                <span className="pill-count">
+                  {items.filter((o) => (o.jobType || 'Off-Campus') === t).length}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="filter-inputs-grid">
+          <div className="filter-search-wrap">
+            <Search size={15} className="search-icon" />
+            <input
+              type="text"
+              placeholder="Search role, company, location, eligibility, package..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search && (
+              <button className="filter-search-clear" onClick={() => setSearch('')}>
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {(search || typeFilter !== 'ALL') && (
+            <button
+              className="filter-reset-action"
+              onClick={() => {
+                setSearch('');
+                setTypeFilter('ALL');
+              }}
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          )}
+        </div>
+
+        <div className="filter-meta-bar">
+          <span>
+            Showing <strong>{filtered.length}</strong> of <strong>{items.length}</strong>{' '}
+            opportunities
+          </span>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <Card>
+          <Empty
+            title={
+              items.length === 0
+                ? 'No external job opportunities active right now'
+                : 'No matching opportunities found'
+            }
+            text={
+              items.length === 0
+                ? 'Off-campus and external opportunities posted by the Placement Admin will appear here.'
+                : 'Try adjusting your search or type filter.'
+            }
+          />
+        </Card>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))',
+            gap: 18
+          }}
+        >
+          {filtered.map((opp) => (
+            <OtherOpportunityCard
+              key={opp.id}
+              opp={opp}
+              onViewDetails={(item) => setSelectedOpp(item)}
+            />
+          ))}
+        </div>
+      )}
+
+      <OtherOpportunityModal opp={selectedOpp} onClose={() => setSelectedOpp(null)} />
     </>
   );
 }

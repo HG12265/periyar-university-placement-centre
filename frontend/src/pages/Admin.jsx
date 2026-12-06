@@ -65,6 +65,7 @@ import {
   StudentResumeModal,
   downloadResumePdf,
   JobAttachment,
+  JobAttachmentPicker,
   CompanyProfileModal
 } from '../components/UI.jsx';
 
@@ -5435,8 +5436,22 @@ export function AdminOtherOpportunities() {
   const { execute, message, setMessage, error } = useAction();
 
   const [modal, setModal] = useState(null);
+  const [attachment, setAttachment] = useState({
+    attachmentFileId: null,
+    attachmentName: null,
+    attachmentMime: null
+  });
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState('ALL');
+
+  function openOpportunityModal(item) {
+    setAttachment({
+      attachmentFileId: item.attachmentFileId || null,
+      attachmentName: item.attachmentName || null,
+      attachmentMime: item.attachmentMime || null
+    });
+    setModal(item);
+  }
 
   const items = data || [];
   const now = new Date();
@@ -5558,6 +5573,11 @@ export function AdminOtherOpportunities() {
               Apply Link <ExternalLink size={12} />
             </a>
           )}
+          {r.attachmentFileId && (
+            <div style={{ marginTop: 6 }}>
+              <JobAttachment job={r} compact />
+            </div>
+          )}
         </div>
       )
     },
@@ -5613,7 +5633,7 @@ export function AdminOtherOpportunities() {
           <button
             className="mini-btn primary"
             onClick={() =>
-              setModal({
+              openOpportunityModal({
                 ...r,
                 deadline: r.deadline ? new Date(r.deadline).toISOString().slice(0, 10) : '',
                 active: r.active ? 'true' : 'false'
@@ -5649,7 +5669,7 @@ export function AdminOtherOpportunities() {
         action={
           <Button
             icon={PlusCircle}
-            onClick={() => setModal({ jobType: 'Off-Campus', active: 'true' })}
+            onClick={() => openOpportunityModal({ jobType: 'Off-Campus', active: 'true' })}
           >
             Post Job Opportunity
           </Button>
@@ -5745,7 +5765,11 @@ export function AdminOtherOpportunities() {
             initial={modal}
             submitLabel={modal.id ? 'Save Changes' : 'Publish to Home Page'}
             onSave={(vals) => {
-              const payload = { ...vals, active: vals.active !== 'false' };
+              const payload = {
+                ...vals,
+                ...attachment,
+                active: vals.active !== 'false'
+              };
               return modal.id
                 ? api.patch(`/admin/other-opportunities/${modal.id}`, payload)
                 : api.post('/admin/other-opportunities', payload);
@@ -5758,7 +5782,15 @@ export function AdminOtherOpportunities() {
                 reload();
               }
             }}
-          />
+          >
+            <JobAttachmentPicker
+              purpose="other_opportunity"
+              label="Brochure / Circular / Flyer Attachment (Optional — PDF or Image, max 10 MB)"
+              uploadTitle="Upload Opportunity PDF or Poster Image"
+              value={attachment}
+              onChange={setAttachment}
+            />
+          </CrudForm>
         </Modal>
       )}
     </>

@@ -61,7 +61,8 @@ import {
   StudentJobs,
   ApplyJob,
   ApplicationTracking,
-  StudentAnnouncements
+  StudentAnnouncements,
+  StudentOtherOpportunities
 } from './pages/Student.jsx';
 
 // Recruiter / Company Pages
@@ -318,6 +319,10 @@ export default function App() {
       <Route
         path="/dashboard/companies"
         element={protectedRoute('STUDENT', <StudentJobs />)}
+      />
+      <Route
+        path="/dashboard/other-opportunities"
+        element={protectedRoute('STUDENT', <StudentOtherOpportunities />)}
       />
       <Route
         path="/dashboard/apply/:jobId"

@@ -1669,6 +1669,13 @@ r.post(
   '/other-opportunities',
   asyncRoute(async (req, res) => {
     const data = parseOtherOpportunityPayload(req.body);
+    if (data.attachmentFileId) {
+      const f = await db.fileAsset.findFirst({
+        where: { id: data.attachmentFileId, purpose: 'other_opportunity' }
+      });
+      if (!f) fail(400, 'Uploaded attachment not found');
+    }
+
     const created = await db.otherOpportunity.create({ data });
 
     await audit(req.user.id, 'CREATE', 'otherOpportunity', created.id, {
@@ -1691,10 +1698,21 @@ r.patch(
     if (!existing) fail(404, 'Job opportunity not found');
 
     const data = parseOtherOpportunityPayload({ ...existing, ...req.body });
+    if (data.attachmentFileId && data.attachmentFileId !== existing.attachmentFileId) {
+      const f = await db.fileAsset.findFirst({
+        where: { id: data.attachmentFileId, purpose: 'other_opportunity' }
+      });
+      if (!f) fail(400, 'Uploaded attachment not found');
+    }
+
     const updated = await db.otherOpportunity.update({
       where: { id: existing.id },
       data
     });
+
+    if (existing.attachmentFileId && existing.attachmentFileId !== updated.attachmentFileId) {
+      await cleanupFileAsset(existing.attachmentFileId);
+    }
 
     await audit(req.user.id, 'UPDATE', 'otherOpportunity', updated.id, {
       title: updated.title,
@@ -1716,6 +1734,10 @@ r.delete(
     if (!existing) fail(404, 'Job opportunity not found');
 
     await db.otherOpportunity.delete({ where: { id: existing.id } });
+    if (existing.attachmentFileId) {
+      await cleanupFileAsset(existing.attachmentFileId);
+    }
+
     await audit(req.user.id, 'DELETE', 'otherOpportunity', existing.id, {
       title: existing.title
     });

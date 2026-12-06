@@ -22,7 +22,12 @@ import {
   Sparkles,
   ExternalLink
 } from 'lucide-react';
-import { Brand, UniversityBanner, Modal, Button } from '../components/UI.jsx';
+import {
+  Brand,
+  UniversityBanner,
+  OtherOpportunityCard,
+  OtherOpportunityModal
+} from '../components/UI.jsx';
 import { api } from '../context/Auth.jsx';
 
 /**
@@ -313,7 +318,7 @@ export default function Home() {
           );
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -548,317 +553,19 @@ export default function Home() {
                 marginTop: 28
               }}
             >
-              {otherOpportunities.map((opp) => {
-                const deadlineText = opp.deadline
-                  ? new Date(opp.deadline).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric'
-                    })
-                  : null;
-                return (
-                  <div
-                    key={opp.id}
-                    style={{
-                      background: '#ffffff',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: 16,
-                      padding: 20,
-                      boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      gap: 14
-                    }}
-                  >
-                    <div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 8,
-                          flexWrap: 'wrap',
-                          marginBottom: 10
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 700,
-                            padding: '4px 10px',
-                            borderRadius: 999,
-                            background: '#ecfdf5',
-                            color: '#065f46',
-                            border: '1px solid #a7f3d0'
-                          }}
-                        >
-                          {opp.organization}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            padding: '3px 9px',
-                            borderRadius: 999,
-                            background: '#eff6ff',
-                            color: '#1d4ed8',
-                            border: '1px solid #bfdbfe'
-                          }}
-                        >
-                          {opp.jobType || 'Off-Campus'}
-                        </span>
-                      </div>
-
-                      <h3
-                        style={{
-                          margin: '0 0 8px',
-                          fontSize: 18,
-                          fontWeight: 700,
-                          color: '#0f172a',
-                          lineHeight: 1.35
-                        }}
-                      >
-                        {opp.title}
-                      </h3>
-
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          gap: 8,
-                          fontSize: 12.5,
-                          color: '#475569',
-                          marginBottom: 10
-                        }}
-                      >
-                        {opp.location && (
-                          <span>
-                            <MapPin
-                              size={13}
-                              style={{ verticalAlign: 'middle', marginRight: 3, color: '#64748b' }}
-                            />
-                            {opp.location}
-                          </span>
-                        )}
-                        {opp.salary && (
-                          <span style={{ color: '#0f766e', fontWeight: 700 }}>
-                            • {opp.salary}
-                          </span>
-                        )}
-                      </div>
-
-                      {opp.eligibility && (
-                        <div style={{ fontSize: 12.5, color: '#334155', marginBottom: 8 }}>
-                          <strong>Eligibility:</strong> {opp.eligibility}
-                        </div>
-                      )}
-
-                      {opp.description && (
-                        <p
-                          style={{
-                            fontSize: 13,
-                            color: '#64748b',
-                            margin: '0 0 8px',
-                            lineHeight: 1.55,
-                            display: '-webkit-box',
-                            WebkitLineClamp: 3,
-                            WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden'
-                          }}
-                        >
-                          {opp.description}
-                        </p>
-                      )}
-
-                      {deadlineText && (
-                        <div
-                          style={{
-                            fontSize: 12,
-                            color: '#b45309',
-                            fontWeight: 600,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4
-                          }}
-                        >
-                          <Calendar size={13} /> Last Date: {deadlineText}
-                        </div>
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: 8,
-                        flexWrap: 'wrap',
-                        paddingTop: 12,
-                        borderTop: '1px solid #f1f5f9'
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedOpp(opp)}
-                        style={{
-                          padding: '8px 14px',
-                          borderRadius: 10,
-                          border: '1px solid #cbd5e1',
-                          background: '#ffffff',
-                          color: '#0f172a',
-                          fontWeight: 600,
-                          fontSize: 13,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        View Details
-                      </button>
-                      {opp.applyLink && (
-                        <a
-                          href={opp.applyLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            padding: '8px 14px',
-                            borderRadius: 10,
-                            background: '#132b4b',
-                            color: '#ffffff',
-                            fontWeight: 600,
-                            fontSize: 13,
-                            textDecoration: 'none'
-                          }}
-                        >
-                          Apply Now <ExternalLink size={14} />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+              {otherOpportunities.map((opp) => (
+                <OtherOpportunityCard
+                  key={opp.id}
+                  opp={opp}
+                  onViewDetails={(item) => setSelectedOpp(item)}
+                />
+              ))}
             </div>
           </div>
         </section>
       )}
 
-      {selectedOpp && (
-        <Modal
-          title={`${selectedOpp.title} — ${selectedOpp.organization}`}
-          onClose={() => setSelectedOpp(null)}
-          wide
-        >
-          <div style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span
-                style={{
-                  fontSize: 12,
-                  fontWeight: 700,
-                  padding: '4px 10px',
-                  borderRadius: 999,
-                  background: '#ecfdf5',
-                  color: '#065f46'
-                }}
-              >
-                {selectedOpp.organization}
-              </span>
-              <span
-                style={{
-                  fontSize: 12,
-                  fontWeight: 700,
-                  padding: '4px 10px',
-                  borderRadius: 999,
-                  background: '#eff6ff',
-                  color: '#1d4ed8'
-                }}
-              >
-                {selectedOpp.jobType || 'Off-Campus'}
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: 10
-              }}
-            >
-              {selectedOpp.location && (
-                <div>
-                  <small className="muted">Location</small>
-                  <div>
-                    <strong>{selectedOpp.location}</strong>
-                  </div>
-                </div>
-              )}
-              {selectedOpp.salary && (
-                <div>
-                  <small className="muted">Salary / Stipend</small>
-                  <div>
-                    <strong>{selectedOpp.salary}</strong>
-                  </div>
-                </div>
-              )}
-              {selectedOpp.eligibility && (
-                <div>
-                  <small className="muted">Eligibility</small>
-                  <div>
-                    <strong>{selectedOpp.eligibility}</strong>
-                  </div>
-                </div>
-              )}
-              {selectedOpp.deadline && (
-                <div>
-                  <small className="muted">Last Date to Apply</small>
-                  <div>
-                    <strong>
-                      {new Date(selectedOpp.deadline).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric'
-                      })}
-                    </strong>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {selectedOpp.description && (
-              <div
-                style={{
-                  padding: 14,
-                  borderRadius: 10,
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  whiteSpace: 'pre-wrap',
-                  fontSize: 13.5,
-                  lineHeight: 1.65,
-                  color: '#1e293b'
-                }}
-              >
-                {selectedOpp.description}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
-              <Button variant="ghost" onClick={() => setSelectedOpp(null)}>
-                Close
-              </Button>
-              {selectedOpp.applyLink && (
-                <a
-                  href={selectedOpp.applyLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-primary"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                >
-                  Apply on Official Link <ExternalLink size={15} />
-                </a>
-              )}
-            </div>
-          </div>
-        </Modal>
-      )}
+      <OtherOpportunityModal opp={selectedOpp} onClose={() => setSelectedOpp(null)} />
 
       {/* ---------------- About Section with Campus Photograph ---------------- */}
       <section id="about" className="section about-section">

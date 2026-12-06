@@ -78,6 +78,12 @@ const types = {
     folder: 'companies/offer-letters',
     limit: 10 * 1024 * 1024,
     extensions: ['.pdf', '.jpg', '.jpeg', '.png', '.webp']
+  },
+  other_opportunity: {
+    role: 'UNIVERSITY_ADMIN',
+    folder: 'other-opportunities',
+    limit: 10 * 1024 * 1024,
+    extensions: ['.pdf', '.jpg', '.jpeg', '.png', '.webp']
   }
 };
 
@@ -141,6 +147,17 @@ async function canRead(req, file) {
 
   // Recruitment drive attachments (posters/flyers/PDF documents) are viewable by all authenticated users
   if (file.purpose === 'job_attachment' || file.ownerType === 'JOB') return true;
+
+  if (file.purpose === 'other_opportunity' || file.ownerType === 'OTHER_OPPORTUNITY') {
+    const liveOpp = await db.otherOpportunity.findFirst({
+      where: {
+        attachmentFileId: file.id,
+        active: true,
+        OR: [{ deadline: null }, { deadline: { gte: new Date() } }]
+      }
+    });
+    return Boolean(liveOpp);
+  }
 
   // Confidential Offer Letters: only Admin, uploading Company, the selected Student, or Student's Coordinator
   if (file.purpose === 'offer_letter') {
@@ -225,30 +242,32 @@ r.post(
       purpose === 'logo' || purpose === 'offer_letter'
         ? 'COMPANY'
         : purpose === 'announcement'
-        ? 'ANNOUNCEMENT'
-        : purpose === 'job_attachment'
-        ? 'JOB'
-        : 'STUDENT';
+          ? 'ANNOUNCEMENT'
+          : purpose === 'other_opportunity'
+            ? 'OTHER_OPPORTUNITY'
+            : purpose === 'job_attachment'
+              ? 'JOB'
+              : 'STUDENT';
     const ownerId =
       purpose === 'logo' || purpose === 'job_attachment' || purpose === 'offer_letter'
         ? req.user.company.id
-        : purpose === 'announcement'
-        ? req.user.id
-        : req.user.student.id;
+        : purpose === 'announcement' || purpose === 'other_opportunity'
+          ? req.user.id
+          : req.user.student.id;
 
     const priorOwner =
       purpose === 'logo'
         ? await db.company.findUnique({ where: { id: ownerId } })
         : purpose === 'photo'
-        ? await db.student.findUnique({ where: { id: ownerId } })
-        : null;
+          ? await db.student.findUnique({ where: { id: ownerId } })
+          : null;
 
     const oldFileId =
       purpose === 'logo'
         ? priorOwner?.logoFileId
         : purpose === 'photo'
-        ? priorOwner?.photoFileId
-        : null;
+          ? priorOwner?.photoFileId
+          : null;
 
     const oldFile = oldFileId
       ? await db.fileAsset.findFirst({ where: { id: oldFileId, ownerId } })
@@ -301,14 +320,14 @@ r.post(
         return created;
       });
     } catch (e) {
-      await fs.unlink(abs).catch(() => {});
+      await fs.unlink(abs).catch(() => { });
       throw e;
     }
 
     if (oldFile) {
       const oldAbs = path.resolve(root, oldFile.diskPath);
       if (oldAbs.startsWith(root + path.sep)) {
-        await fs.unlink(oldAbs).catch(() => {});
+        await fs.unlink(oldAbs).catch(() => { });
       }
     }
 
@@ -334,8 +353,19 @@ r.get(
     if (!f) fail(404, 'File not found');
 
     const isImage = ['logo', 'photo'].includes(f.purpose);
+    let isPublicOpp = false;
+    if (f.purpose === 'other_opportunity') {
+      const liveOpp = await db.otherOpportunity.findFirst({
+        where: {
+          attachmentFileId: f.id,
+          active: true,
+          OR: [{ deadline: null }, { deadline: { gte: new Date() } }]
+        }
+      });
+      isPublicOpp = Boolean(liveOpp);
+    }
 
-    if (!isImage) {
+    if (!isImage && !isPublicOpp) {
       const token = req.cookies?.pu_placement_session;
       if (!token) fail(401, 'Sign in to access this file');
 
@@ -382,7 +412,7 @@ r.get(
     if (isImage) {
       res.setHeader('Cache-Control', 'public, max-age=86400');
     } else {
-      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Cache-Control', isPublicOpp ? 'public, max-age=300' : 'private, no-store');
       if (f.mimeType === 'application/pdf' && req.query.preview === '1') {
         res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'self'");
       } else {
@@ -416,6 +446,8 @@ r.delete(
         req.user.role === 'UNIVERSITY_ADMIN' ||
         (req.user.role === 'DEPARTMENT_COORDINATOR' && f.ownerId === req.user.id);
       if (!canDel) fail(403, 'Cannot delete this file');
+    } else if (f.purpose === 'other_opportunity') {
+      if (req.user.role !== 'UNIVERSITY_ADMIN') fail(403, 'Cannot delete this file');
     } else if (['logo', 'offer_letter', 'job_attachment'].includes(f.purpose)) {
       const expectedOwnerType = f.purpose === 'job_attachment' ? 'JOB' : 'COMPANY';
       if (req.user.role !== 'COMPANY' || f.ownerId !== req.user.company?.id || f.ownerType !== expectedOwnerType) {
@@ -507,7 +539,7 @@ r.delete(
 
     const abs = path.resolve(root, f.diskPath);
     if (abs.startsWith(root + path.sep)) {
-      await fs.unlink(abs).catch(() => {});
+      await fs.unlink(abs).catch(() => { });
     }
 
     res.json({ message: 'File deleted' });

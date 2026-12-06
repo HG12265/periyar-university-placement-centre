@@ -10,6 +10,7 @@
 import { Router } from 'express';
 import { db, asyncRoute } from '../lib/core.js';
 import { availableJobsWhere } from '../lib/jobs.js';
+import { activeOtherOpportunities } from '../lib/drives.js';
 
 const r = Router();
 
@@ -60,16 +61,7 @@ r.get(
 r.get(
   '/other-opportunities',
   asyncRoute(async (req, res) => {
-    const now = new Date();
-    const items = await db.otherOpportunity.findMany({
-      where: {
-        active: true,
-        OR: [{ deadline: null }, { deadline: { gte: now } }]
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 24
-    });
-
+    const items = await activeOtherOpportunities();
     res.json(items);
   })
 );

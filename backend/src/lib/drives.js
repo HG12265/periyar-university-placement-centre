@@ -205,6 +205,10 @@ export function parseOtherOpportunityPayload(body = {}) {
       ? false
       : true;
 
+  const attachmentFileId = cleaned(body.attachmentFileId, 36) || null;
+  const attachmentName = attachmentFileId ? cleaned(body.attachmentName, 255) || null : null;
+  const attachmentMime = attachmentFileId ? cleaned(body.attachmentMime, 120) || null : null;
+
   return {
     title,
     organization,
@@ -214,7 +218,25 @@ export function parseOtherOpportunityPayload(body = {}) {
     eligibility,
     applyLink,
     description,
+    attachmentFileId,
+    attachmentName,
+    attachmentMime,
     deadline,
     active
   };
+}
+
+/**
+ * Fetches active, non-expired Other Job Opportunities for Home Page and Student views.
+ */
+export function activeOtherOpportunities() {
+  const now = new Date();
+  return db.otherOpportunity.findMany({
+    where: {
+      active: true,
+      OR: [{ deadline: null }, { deadline: { gte: now } }]
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 24
+  });
 }

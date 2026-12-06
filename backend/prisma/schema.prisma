@@ -489,6 +489,9 @@ model OtherOpportunity {
   eligibility String? @db.VarChar(255)
   applyLink String? @db.VarChar(500)
   description String? @db.Text
+  attachmentFileId String? @db.VarChar(36)
+  attachmentName String? @db.VarChar(255)
+  attachmentMime String? @db.VarChar(120)
   deadline DateTime?
   active Boolean @default(true)
   createdAt DateTime @default(now())
