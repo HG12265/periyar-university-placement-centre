@@ -25,7 +25,6 @@ import {
 import {
   Brand,
   UniversityBanner,
-  OtherOpportunityCard,
   OtherOpportunityModal
 } from '../components/UI.jsx';
 import { api } from '../context/Auth.jsx';
@@ -177,9 +176,9 @@ const faqs = [
 
 /**
  * Moving Recruitment Drives Ticker (Marquee under Main Navigation Bar)
- * Displays newly approved, active company recruitment drives moving right-to-left.
+ * Displays newly approved company drives and admin-posted Other Job Opportunities moving right-to-left.
  */
-function RecruitmentTicker() {
+function RecruitmentTicker({ otherOpportunities = [], onSelectOpportunity }) {
   const [drives, setDrives] = useState([]);
 
   useEffect(() => {
@@ -188,7 +187,6 @@ function RecruitmentTicker() {
       .get('/public/live-drives')
       .then((res) => {
         if (active && Array.isArray(res.data)) {
-          // Double filter on client side: only active jobs whose deadline has NOT passed
           const now = new Date();
           const activeDrives = res.data.filter(
             (j) => j && j.deadline && new Date(j.deadline) >= now
@@ -205,8 +203,13 @@ function RecruitmentTicker() {
     };
   }, []);
 
-  // If there are NO live approved jobs whose deadline is open, HIDE THE ENTIRE TICKER COMPLETELY
-  if (!drives || drives.length === 0) {
+  const combined = [
+    ...drives.map((j) => ({ kind: 'JOB', id: j.id, item: j })),
+    ...(otherOpportunities || []).map((o) => ({ kind: 'OTHER', id: o.id, item: o }))
+  ];
+
+  // If there are NO live approved company jobs OR active Other Opportunities, HIDE TICKER COMPLETELY
+  if (combined.length === 0) {
     return null;
   }
 
@@ -228,23 +231,64 @@ function RecruitmentTicker() {
   };
 
   // Ensure enough items exist for seamless, infinite continuous scrolling
-  const items = drives.length === 1
-    ? [...drives, ...drives, ...drives, ...drives]
-    : drives.length === 2
-      ? [...drives, ...drives, ...drives]
-      : drives.length === 3
-        ? [...drives, ...drives]
-        : drives;
+  const items = combined.length === 1
+    ? [...combined, ...combined, ...combined, ...combined]
+    : combined.length === 2
+      ? [...combined, ...combined, ...combined]
+      : combined.length === 3
+        ? [...combined, ...combined]
+        : combined;
 
   const renderContent = (prefix) => {
-    return items.map((j, idx) => {
+    return items.map((entry, idx) => {
+      if (entry.kind === 'OTHER') {
+        const opp = entry.item;
+        const deadline = formatDeadline(opp.deadline);
+        return (
+          <React.Fragment key={`${prefix}-other-${opp.id}-${idx}`}>
+            <button
+              type="button"
+              onClick={() => onSelectOpportunity && onSelectOpportunity(opp)}
+              className="ticker-item"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                fontFamily: 'inherit'
+              }}
+              title={`View ${opp.organization} — ${opp.title} details`}
+            >
+              <span className="ticker-company">🌟 {opp.organization}</span>
+              <span className="ticker-role">{opp.title}</span>
+              <span className="ticker-meta-pill">{opp.jobType || 'Off-Campus'}</span>
+              {opp.salary && <span className="ticker-salary">💰 {opp.salary}</span>}
+              {deadline && (
+                <span className="ticker-deadline">
+                  <Calendar size={12} /> Apply by: {deadline}
+                </span>
+              )}
+              {opp.location && (
+                <span className="ticker-meta-pill" style={{ color: '#cbd5e1' }}>
+                  📍 {opp.location}
+                </span>
+              )}
+              <span className="ticker-apply-btn">
+                {opp.attachmentFileId ? 'View / Apply' : 'Details / Apply'} <ArrowRight size={11} />
+              </span>
+            </button>
+            <span className="ticker-separator">✦</span>
+          </React.Fragment>
+        );
+      }
+
+      const j = entry.item;
       const salary = formatSalary(j);
       const deadline = formatDeadline(j.deadline);
       const depts = j.departments?.map((d) => d.department?.name).filter(Boolean);
       const deptText = depts && depts.length > 0 ? depts.slice(0, 2).join(', ') : 'All Depts';
 
       return (
-        <React.Fragment key={`${prefix}-${j.id}-${idx}`}>
+        <React.Fragment key={`${prefix}-job-${j.id}-${idx}`}>
           <Link
             to="/login"
             className="ticker-item"
@@ -368,8 +412,11 @@ export default function Home() {
         </div>
       </header>
 
-      {/* ---------------- Moving Recruitment Drives Ticker ---------------- */}
-      <RecruitmentTicker />
+      {/* ---------------- Moving Recruitment Drives & Other Opportunities Ticker ---------------- */}
+      <RecruitmentTicker
+        otherOpportunities={otherOpportunities}
+        onSelectOpportunity={(item) => setSelectedOpp(item)}
+      />
 
       {/* ---------------- Hero Section ---------------- */}
       <section className="hero">
@@ -522,48 +569,6 @@ export default function Home() {
           </div>
         </div>
       </section>
-
-      {/* ---------------- Other Job Opportunities (Admin Posted Showcase) ---------------- */}
-      {otherOpportunities.length > 0 && (
-        <section
-          id="opportunities"
-          className="section"
-          style={{
-            background: 'linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)',
-            borderBottom: '1px solid #e2e8f0'
-          }}
-        >
-          <div className="site-container">
-            <div className="section-center">
-              <span className="section-kicker">EXTERNAL &amp; OFF-CAMPUS CAREERS</span>
-              <h2>
-                Other Job <span>Opportunities</span>
-              </h2>
-              <p>
-                Verified off-campus, walk-in, internship, and external openings shared directly by
-                the Periyar University Placement Cell.
-              </p>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))',
-                gap: 18,
-                marginTop: 28
-              }}
-            >
-              {otherOpportunities.map((opp) => (
-                <OtherOpportunityCard
-                  key={opp.id}
-                  opp={opp}
-                  onViewDetails={(item) => setSelectedOpp(item)}
-                />
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
 
       <OtherOpportunityModal opp={selectedOpp} onClose={() => setSelectedOpp(null)} />
 
