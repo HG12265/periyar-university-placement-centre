@@ -177,8 +177,8 @@ const faqs = [
 ];
 
 /**
- * Moving Recruitment Drives Ticker (Marquee under Main Navigation Bar)
- * Displays newly approved company drives and admin-posted Other Job Opportunities moving right-to-left.
+ * Formatting helpers for Public Recruitment Tickers & Openings Popup
+ */
 const formatTickerSalary = (j) => {
   if (!j) return null;
   if (!j.salaryMin && !j.salaryMax) return j.packageText || null;
