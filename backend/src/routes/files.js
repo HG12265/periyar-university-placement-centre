@@ -79,6 +79,12 @@ const types = {
     limit: 10 * 1024 * 1024,
     extensions: ['.pdf', '.jpg', '.jpeg', '.png', '.webp']
   },
+  signed_offer_letter: {
+    role: 'STUDENT',
+    folder: 'students/signed-offers',
+    limit: 10 * 1024 * 1024,
+    extensions: ['.pdf']
+  },
   other_opportunity: {
     role: 'UNIVERSITY_ADMIN',
     folder: 'other-opportunities',
@@ -469,6 +475,12 @@ r.delete(
       (await db.application.findFirst({ where: { offerLetterFileId: f.id, offerStatus: 'ACCEPTED' } }))
     ) {
       fail(409, 'Accepted offer letters cannot be deleted');
+    }
+    if (
+      f.purpose === 'signed_offer_letter' &&
+      (await db.application.findFirst({ where: { signedOfferLetterFileId: f.id, offerStatus: 'ACCEPTED' } }))
+    ) {
+      fail(409, 'Signed offer letters attached to accepted offers cannot be deleted');
     }
 
     const ownerId = ['logo', 'offer_letter', 'job_attachment'].includes(f.purpose)

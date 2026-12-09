@@ -143,6 +143,7 @@ model Student {
   programmeId String @db.VarChar(36)
   passingYear Int
   level String @db.VarChar(2)
+  gender String? @db.VarChar(20)
   phone String? @db.VarChar(30)
   about String? @db.Text
   photoFileId String? @db.VarChar(36)
@@ -333,6 +334,10 @@ model Application {
   offerLetterName String? @db.VarChar(255)
   offerLetterMime String? @db.VarChar(120)
   offerUploadedAt DateTime?
+  signedOfferLetterFileId String? @db.VarChar(36)
+  signedOfferLetterName String? @db.VarChar(255)
+  signedOfferLetterMime String? @db.VarChar(120)
+  signedOfferUploadedAt DateTime?
   offerStatus OfferStatus?
   offerRespondedAt DateTime?
   offerResponseNote String? @db.VarChar(500)

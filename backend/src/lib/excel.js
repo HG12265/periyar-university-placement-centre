@@ -108,15 +108,27 @@ export async function workbookResponse(res, title, headers, rows) {
 /**
  * Column headers definition for student and application reports.
  */
+function formatJobSalary(job) {
+  if (!job) return '—';
+  const min = job.salaryMin != null ? Number(job.salaryMin) : null;
+  const max = job.salaryMax != null ? Number(job.salaryMax) : null;
+  const unit = job.salaryUnit || 'LPA';
+  if (min && max) return `${min} - ${max} ${unit}`;
+  if (min || max) return `${min || max} ${unit}`;
+  return '—';
+}
+
 export const studentHeaders = [
   ['registrationNo', 'Registration Number', 24],
   ['name', 'Student Name', 28],
+  ['gender', 'Gender', 14],
   ['email', 'Email', 32],
   ['department', 'Department', 25],
   ['programme', 'Programme', 27],
   ['year', 'Passing Year', 18],
   ['company', 'Company', 26],
   ['job', 'Job', 26],
+  ['salary', 'Salary', 18],
   ['date', 'Selected / Applied At', 25],
   ['status', 'Status', 17],
   ['offerStatus', 'Offer Response', 18]
@@ -129,12 +141,14 @@ export function applicationRow(app) {
   return {
     registrationNo: app.student.registrationNo,
     name: app.student.user.fullName,
+    gender: app.student.gender || '—',
     email: app.student.user.email,
     department: app.student.department.name,
     programme: app.student.programme.name,
     year: app.student.passingYear,
     company: app.job.company.name,
     job: app.job.title,
+    salary: formatJobSalary(app.job),
     date: (app.selectedAt || app.createdAt).toISOString().slice(0, 10),
     status: app.status,
     offerStatus: app.status === 'SELECTED' ? (app.offerStatus || 'PENDING') : '—'

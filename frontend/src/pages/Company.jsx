@@ -2610,7 +2610,9 @@ export function CompanyApplicants() {
                             }}
                           >
                             {r.offerStatus === 'ACCEPTED'
-                              ? '✓ Offer Accepted'
+                              ? r.signedOfferLetterFileId
+                                ? '✓ Signed & Accepted'
+                                : '✓ Offer Accepted'
                               : r.offerStatus === 'DECLINED'
                                 ? '✕ Offer Declined'
                                 : r.offerLetterFileId
@@ -3283,6 +3285,63 @@ export function CompanyApplicants() {
 
                   {offerErr && (
                     <div style={{ color: '#b91c1c', fontSize: 12, fontWeight: 600 }}>{offerErr}</div>
+                  )}
+
+                  {selected.signedOfferLetterFileId && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        background: '#ecfdf5',
+                        border: '1px solid #86efac'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                        <CheckCircle2 size={18} color="#059669" />
+                        <div>
+                          <strong style={{ fontSize: 13, color: '#065f46', display: 'block' }}>
+                            Signed Offer Letter (Uploaded by Candidate)
+                          </strong>
+                          <small style={{ color: '#047857', fontWeight: 600 }}>
+                            {selected.signedOfferLetterName || 'Signed Offer Letter.pdf'}
+                            {selected.signedOfferUploadedAt ? (
+                              <> · Signed on <DateFmt value={selected.signedOfferUploadedAt} /></>
+                            ) : null}
+                          </small>
+                        </div>
+                      </div>
+
+                      <div className="mini-actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <a
+                          className="mini-btn"
+                          href={fileUrl(selected.signedOfferLetterFileId, true)}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            textDecoration: 'none',
+                            background: '#ffffff'
+                          }}
+                        >
+                          <ExternalLink size={12} /> Preview Signed PDF
+                        </a>
+                        <a
+                          className="mini-btn primary"
+                          href={fileUrl(selected.signedOfferLetterFileId)}
+                          download
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
+                        >
+                          <Download size={12} /> Download Signed PDF
+                        </a>
+                      </div>
+                    </div>
                   )}
 
                   <p className="muted" style={{ fontSize: 12, margin: 0 }}>

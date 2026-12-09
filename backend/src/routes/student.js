@@ -30,6 +30,7 @@ import {
   cleaned,
   integer,
   urlOf,
+  normalizeGender,
   audit,
   notify
 } from '../lib/core.js';
@@ -158,6 +159,7 @@ r.patch(
     const allowed = {
       about: cleaned(req.body.about, 4000),
       phone: cleaned(req.body.phone, 30) || null,
+      ...(req.body.gender !== undefined ? { gender: normalizeGender(req.body.gender) } : {}),
       linkedin: urlOf(req.body.linkedin),
       github: urlOf(req.body.github),
       portfolio: urlOf(req.body.portfolio),
@@ -405,6 +407,9 @@ r.get(
             offerLetterFileId: true,
             offerLetterName: true,
             offerUploadedAt: true,
+            signedOfferLetterFileId: true,
+            signedOfferLetterName: true,
+            signedOfferUploadedAt: true,
             createdAt: true
           }
         }
@@ -457,6 +462,9 @@ r.get(
             offerLetterFileId: true,
             offerLetterName: true,
             offerUploadedAt: true,
+            signedOfferLetterFileId: true,
+            signedOfferLetterName: true,
+            signedOfferUploadedAt: true,
             createdAt: true
           }
         }
@@ -609,6 +617,7 @@ r.post(
           fail(409, `You have already ${app.offerStatus.toLowerCase()} this offer`);
         }
 
+        let signedOfferFile = null;
         if (decision === 'ACCEPTED') {
           const acceptedCount = await tx.application.count({
             where: {
@@ -620,6 +629,27 @@ r.post(
           if (!canAcceptOffer(acceptedCount)) {
             fail(409, 'Maximum limit reached: A student can accept at most two placement offers');
           }
+          const signedFileId = cleaned(req.body.signedOfferLetterFileId, 100);
+          if (!signedFileId) {
+            fail(
+              400,
+              'Please download the offer letter, sign it, and upload your signed offer letter PDF before accepting'
+            );
+          }
+          signedOfferFile = await tx.fileAsset.findUnique({ where: { id: signedFileId } });
+          const isPdf =
+            signedOfferFile &&
+            (signedOfferFile.mimeType === 'application/pdf' ||
+              String(signedOfferFile.originalName || '').toLowerCase().endsWith('.pdf'));
+          if (
+            !signedOfferFile ||
+            signedOfferFile.ownerType !== 'STUDENT' ||
+            signedOfferFile.ownerId !== sId ||
+            signedOfferFile.purpose !== 'signed_offer_letter' ||
+            !isPdf
+          ) {
+            fail(400, 'Signed offer letter must be a valid PDF uploaded by you');
+          }
         }
 
         const next = await tx.application.update({
@@ -628,6 +658,14 @@ r.post(
             offerStatus: decision,
             offerRespondedAt: new Date(),
             offerResponseNote: note,
+            ...(decision === 'ACCEPTED' && signedOfferFile
+              ? {
+                  signedOfferLetterFileId: signedOfferFile.id,
+                  signedOfferLetterName: signedOfferFile.originalName,
+                  signedOfferLetterMime: signedOfferFile.mimeType,
+                  signedOfferUploadedAt: new Date()
+                }
+              : {}),
             history: {
               create: {
                 fromStatus: app.status,
@@ -635,7 +673,7 @@ r.post(
                 actorUserId: req.user.id,
                 note:
                   decision === 'ACCEPTED'
-                    ? `Student accepted the offer letter${note ? `: ${note}` : ''}`.slice(0, 500)
+                    ? `Student uploaded signed offer letter PDF and accepted the offer${note ? `: ${note}` : ''}`.slice(0, 500)
                     : `Student declined the offer letter${note ? `: ${note}` : ''}`.slice(0, 500)
               }
             }

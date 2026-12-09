@@ -84,12 +84,12 @@ export const menus = {
     ['approvals', 'Job Approvals', '/admin/job-approvals'],
     ['calendar', 'Create Drive', '/admin/create-drive'],
     ['attend', 'Drive Attend', '/admin/drive-attend'],
-    ['jobs', 'Other Job Opportunity', '/admin/other-opportunities'],
     ['departments', 'Departments', '/admin/departments'],
     ['coordinators', 'Coordinators', '/admin/coordinators'],
     ['colleges', 'Affiliated Colleges', '/admin/affiliated-colleges'],
     ['reports', 'Placement Reports', '/admin/reports'],
-    ['announcements', 'Announcements', '/admin/announcements']
+    ['announcements', 'Announcements', '/admin/announcements'],
+    ['jobs', 'Other Job Opportunity', '/admin/other-opportunities']
   ],
   DEPARTMENT_COORDINATOR: [
     ['dashboard', 'Dashboard', '/coordinator/dashboard'],
@@ -2351,6 +2351,7 @@ export function StudentResumeModal({
             </p>
             <div className="resume-meta-pills">
               <span className="resume-meta-pill">Reg. No: {s.registrationNo}</span>
+              {s.gender && <span className="resume-meta-pill">Gender: {s.gender}</span>}
               {application ? (
                 <>
                   <span className="resume-meta-pill role-pill">

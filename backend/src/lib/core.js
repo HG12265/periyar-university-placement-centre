@@ -118,6 +118,18 @@ export const urlOf = (value) => {
 };
 
 /**
+ * Normalizes optional student gender ('Male', 'Female', 'Other').
+ */
+export const normalizeGender = (value) => {
+  const s = cleaned(value, 20).toLowerCase();
+  if (!s) return null;
+  if (s === 'male' || s === 'm') return 'Male';
+  if (s === 'female' || s === 'f') return 'Female';
+  if (s === 'other' || s === 'o' || s === 'prefer not to say') return 'Other';
+  fail(400, 'Gender must be Male, Female, or Other');
+};
+
+/**
  * Converts input to a unique array of non-empty strings.
  */
 export const listOf = (input) =>

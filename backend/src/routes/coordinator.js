@@ -37,7 +37,8 @@ import {
   emailOf,
   cleaned,
   integer,
-  audit
+  audit,
+  normalizeGender
 } from '../lib/core.js';
 import { coordinatorDept } from '../middleware/auth.js';
 import { makeStudentActivation } from './auth.js';
@@ -87,6 +88,7 @@ function validateStudent(row, programmes, department) {
   let registrationNo = '';
   let name = '';
   let phone = '';
+  let gender = null;
   let passingYear = 0;
   let level = '';
   let programmeId = '';
@@ -110,6 +112,11 @@ function validateStudent(row, programmes, department) {
   }
 
   phone = cleaned(row.Phone, 30);
+  try {
+    gender = normalizeGender(row.Gender ?? row.gender);
+  } catch (e) {
+    errors.push(e.message);
+  }
   level = cleaned(row['UG/PG'], 2).toUpperCase();
 
   if (!['UG', 'PG'].includes(level)) {
@@ -147,6 +154,7 @@ function validateStudent(row, programmes, department) {
     name,
     email,
     phone,
+    gender,
     passingYear,
     level,
     programmeId,
@@ -176,7 +184,8 @@ async function createStudent(tx, row, departmentId, customPassword = null, preco
           programmeId: row.programmeId,
           level: row.level,
           passingYear: row.passingYear,
-          phone: row.phone || null
+          phone: row.phone || null,
+          gender: row.gender || null
         }
       }
     }
@@ -297,6 +306,7 @@ r.post(
         Name: req.body.name,
         Email: req.body.email,
         Phone: req.body.phone,
+        Gender: req.body.gender,
         PassedOutYear: req.body.passingYear,
         'UG/PG': req.body.level,
         Programme: programme?.name,
@@ -346,7 +356,8 @@ r.patch(
           programmeId: programme.id,
           passingYear: integer(req.body.passingYear, 'Year'),
           level: programme.level,
-          phone: cleaned(req.body.phone, 30)
+          phone: cleaned(req.body.phone, 30),
+          ...(req.body.gender !== undefined ? { gender: normalizeGender(req.body.gender) } : {})
         }
       });
       await tx.user.update({
@@ -702,6 +713,7 @@ r.get(
         ['Programme', 'Programme', 26],
         ['Email', 'Email', 30],
         ['Phone', 'Phone', 17],
+        ['Gender', 'Gender', 14],
         ['PassedOutYear', 'PassedOutYear', 18]
       ],
       [
@@ -713,6 +725,7 @@ r.get(
           Programme: dept.programmes[0]?.name || 'Set up programmes',
           Email: 'sample@example.com',
           Phone: '9876543210',
+          Gender: 'Female',
           PassedOutYear: 2027
         }
       ]

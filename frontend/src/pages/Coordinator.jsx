@@ -237,6 +237,12 @@ export function CoordinatorStudents() {
     },
     { name: 'phone', label: 'Phone' },
     {
+      name: 'gender',
+      label: 'Gender',
+      type: 'select',
+      options: ['Male', 'Female', 'Other']
+    },
+    {
       name: 'level',
       label: 'UG / PG',
       type: 'select',

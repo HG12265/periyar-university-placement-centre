@@ -232,6 +232,12 @@ export function StudentProfile() {
 
   const fields = [
     { name: 'phone', label: 'Phone' },
+    {
+      name: 'gender',
+      label: 'Gender',
+      type: 'select',
+      options: ['Male', 'Female', 'Other']
+    },
     { name: 'about', label: 'About Me', type: 'textarea', wide: true },
     { name: 'linkedin', label: 'LinkedIn URL', type: 'url' },
     { name: 'github', label: 'GitHub URL', type: 'url' },
@@ -285,6 +291,10 @@ export function StudentProfile() {
             <div className="info-pair">
               <small>Phone</small>
               <strong>{data.phone || 'Not added'}</strong>
+            </div>
+            <div className="info-pair">
+              <small>Gender</small>
+              <strong>{data.gender || 'Not specified'}</strong>
             </div>
             <div className="info-pair">
               <small>Backlogs / Arrears</small>
@@ -1258,7 +1268,11 @@ export function ApplyJob() {
               <strong>{data.workMode}</strong>
             </div>
             <div className="info-pair">
-              <small>Deadline</small>
+              <small>Work Location</small>
+              <strong>{data.location || 'Not specified'}</strong>
+            </div>
+            <div className="info-pair">
+              <small>Application Deadline</small>
               <strong style={{ color: isExpired ? '#b91c1c' : undefined }}>
                 <DateFmt value={data.deadline} />
                 {isExpired && (
@@ -1408,25 +1422,98 @@ export function ApplyJob() {
 export function ApplicationTracking() {
   const { data, loading, reload } = useLoad('/student/applications');
   const [selected, setSelected] = useState(null);
-  const [responseNote, setResponseNote] = useState('');
+  const [responseNotes, setResponseNotes] = useState({});
+  const [signedDrafts, setSignedDrafts] = useState({});
+  const [uploadingOfferId, setUploadingOfferId] = useState(null);
+  const [signedErrors, setSignedErrors] = useState({});
   const { execute, message, error, busy } = useAction();
 
+  async function handleSignedOfferUpload(appId, e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const isPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      setSignedErrors((prev) => ({
+        ...prev,
+        [appId]: 'Please upload your signed offer letter in PDF (.pdf) format only.'
+      }));
+      return;
+    }
+
+    setSignedErrors((prev) => ({ ...prev, [appId]: '' }));
+    setUploadingOfferId(appId);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await api.post('/files/upload/signed_offer_letter', fd);
+      const prevDraft = signedDrafts[appId];
+      if (prevDraft?.id && prevDraft.id !== r.data.id) {
+        api.delete(`/files/${prevDraft.id}`).catch(() => {});
+      }
+      setSignedDrafts((prev) => ({
+        ...prev,
+        [appId]: { id: r.data.id, originalName: r.data.originalName || file.name }
+      }));
+    } catch (err) {
+      setSignedErrors((prev) => ({
+        ...prev,
+        [appId]: errorText(err)
+      }));
+    } finally {
+      setUploadingOfferId(null);
+    }
+  }
+
+  async function removeSignedDraft(appId) {
+    const draft = signedDrafts[appId];
+    setSignedDrafts((prev) => {
+      const next = { ...prev };
+      delete next[appId];
+      return next;
+    });
+    if (draft?.id) {
+      api.delete(`/files/${draft.id}`).catch(() => {});
+    }
+  }
+
   async function respondOffer(app, decision) {
+    const draft = signedDrafts[app.id];
+    if (decision === 'ACCEPTED' && !draft?.id) {
+      setSignedErrors((prev) => ({
+        ...prev,
+        [app.id]:
+          'Download your offer letter, sign it, and upload the signed PDF above before clicking Accept Offer.'
+      }));
+      return;
+    }
+
     const label = decision === 'ACCEPTED' ? 'ACCEPT this job offer' : 'DECLINE this job offer';
     const extra =
       decision === 'DECLINED'
         ? ' Declining will free this slot in your 2-offer placement limit.'
-        : ' Once accepted, this offer confirmation is recorded with the company and university.';
+        : ' Your uploaded signed offer letter PDF will be submitted to the company and university.';
     if (!confirm(`Are you sure you want to ${label}?${extra}`)) return;
 
     const r = await execute(() =>
       api.post(`/student/applications/${app.id}/respond-offer`, {
         decision,
-        note: responseNote
+        note: responseNotes[app.id] || '',
+        ...(decision === 'ACCEPTED' && draft?.id
+          ? { signedOfferLetterFileId: draft.id }
+          : {})
       })
     );
     if (r) {
-      setResponseNote('');
+      setResponseNotes((prev) => ({ ...prev, [app.id]: '' }));
+      setSignedDrafts((prev) => {
+        const next = { ...prev };
+        delete next[app.id];
+        return next;
+      });
+      setSignedErrors((prev) => ({ ...prev, [app.id]: '' }));
       if (selected?.id === app.id) {
         setSelected((prev) => (prev ? { ...prev, ...r } : null));
       }
@@ -1441,7 +1528,7 @@ export function ApplicationTracking() {
       <PageHeading
         eyebrow="Your recruitment journey"
         title="Application Tracking & Offers"
-        description="Follow every application from submission to shortlist, download offer letters, and respond to selected placement offers."
+        description="Follow every application from submission to shortlist, download & sign offer letters, and upload your signed PDF to accept offers."
       />
 
       <Notice message={message} />
@@ -1453,6 +1540,9 @@ export function ApplicationTracking() {
             {offers.map((a) => {
               const offerStatus = a.offerStatus || 'PENDING';
               const hasLetter = Boolean(a.offerLetterFileId);
+              const draft = signedDrafts[a.id];
+              const isUploading = uploadingOfferId === a.id;
+              const uploadErr = signedErrors[a.id];
               return (
                 <div
                   key={a.id}
@@ -1565,7 +1655,7 @@ export function ApplicationTracking() {
                         fontWeight: 500
                       }}
                     >
-                      ⏳ Congratulations on being selected! The company has not uploaded your official Offer Letter yet. Once uploaded, you will be able to download it and click <strong>Accept Offer</strong>.
+                      ⏳ Congratulations on being selected! The company has not uploaded your official Offer Letter yet. Once uploaded, you will be able to download it, sign it, upload the signed PDF, and click <strong>Accept Offer</strong>.
                     </div>
                   )}
 
@@ -1573,40 +1663,235 @@ export function ApplicationTracking() {
                     <div
                       style={{
                         display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        flexWrap: 'wrap',
+                        flexDirection: 'column',
                         gap: 10,
                         paddingTop: 6
                       }}
                     >
-                      <input
-                        type="text"
-                        placeholder="Optional response note for recruiter..."
-                        value={responseNote}
-                        onChange={(e) => setResponseNote(e.target.value)}
+                      <div
                         style={{
-                          flex: '1 1 240px',
-                          padding: '8px 12px',
-                          borderRadius: 8,
-                          border: '1px solid #cbd5e1',
-                          fontSize: 13
+                          padding: '12px 14px',
+                          borderRadius: 10,
+                          background: '#ffffff',
+                          border: draft?.id ? '1.5px solid #86efac' : '1.5px dashed #0284c7',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8
                         }}
-                      />
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <Button
-                          variant="danger"
-                          disabled={busy}
-                          onClick={() => respondOffer(a, 'DECLINED')}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                          <div>
+                            <strong style={{ fontSize: 13, color: '#0f233a', display: 'block' }}>
+                              Step 2: Upload Signed Offer Letter (PDF Required to Accept)
+                            </strong>
+                            <small className="muted">
+                              Download &amp; print the offer letter above, sign it, scan as PDF, and upload here.
+                            </small>
+                          </div>
+                          {draft?.id && (
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                background: '#dcfce7',
+                                color: '#166534'
+                              }}
+                            >
+                              ✓ Signed PDF Ready
+                            </span>
+                          )}
+                        </div>
+
+                        {draft?.id ? (
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              flexWrap: 'wrap',
+                              gap: 8,
+                              padding: '8px 12px',
+                              borderRadius: 8,
+                              background: '#f0fdf4',
+                              border: '1px solid #bbf7d0'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <FileText size={16} color="#15803d" />
+                              <strong style={{ fontSize: 13, color: '#166534' }}>
+                                {draft.originalName}
+                              </strong>
+                            </div>
+                            <div className="mini-actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              <a
+                                className="mini-btn"
+                                href={fileUrl(draft.id, true)}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
+                              >
+                                <ExternalLink size={12} /> Preview
+                              </a>
+                              <label
+                                className="mini-btn primary"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: isUploading ? 'wait' : 'pointer' }}
+                              >
+                                <input
+                                  type="file"
+                                  accept=".pdf,application/pdf"
+                                  disabled={isUploading}
+                                  onChange={(e) => handleSignedOfferUpload(a.id, e)}
+                                  style={{ display: 'none' }}
+                                />
+                                <UploadCloud size={12} /> {isUploading ? 'Uploading...' : 'Replace PDF'}
+                              </label>
+                              <button
+                                type="button"
+                                className="mini-btn danger"
+                                disabled={busy || isUploading}
+                                onClick={() => removeSignedDraft(a.id)}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                              >
+                                <Trash2 size={12} /> Remove
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <label
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 8,
+                              padding: '10px 14px',
+                              borderRadius: 8,
+                              background: isUploading ? '#f1f5f9' : '#f8fafc',
+                              border: '1px solid #cbd5e1',
+                              cursor: isUploading ? 'wait' : 'pointer',
+                              color: '#0369a1',
+                              fontWeight: 600,
+                              fontSize: 13
+                            }}
+                          >
+                            <input
+                              type="file"
+                              accept=".pdf,application/pdf"
+                              disabled={isUploading}
+                              onChange={(e) => handleSignedOfferUpload(a.id, e)}
+                              style={{ display: 'none' }}
+                            />
+                            <UploadCloud size={16} />
+                            <span>
+                              {isUploading
+                                ? 'Uploading signed offer letter PDF...'
+                                : 'Choose Signed Offer Letter (PDF only, max 10 MB)'}
+                            </span>
+                          </label>
+                        )}
+
+                        {uploadErr && (
+                          <div style={{ color: '#b91c1c', fontSize: 12.5, fontWeight: 600 }}>
+                            {uploadErr}
+                          </div>
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: 10
+                        }}
+                      >
+                        <input
+                          type="text"
+                          placeholder="Optional response note for recruiter..."
+                          value={responseNotes[a.id] || ''}
+                          onChange={(e) =>
+                            setResponseNotes((prev) => ({ ...prev, [a.id]: e.target.value }))
+                          }
+                          style={{
+                            flex: '1 1 240px',
+                            padding: '8px 12px',
+                            borderRadius: 8,
+                            border: '1px solid #cbd5e1',
+                            fontSize: 13
+                          }}
+                        />
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <Button
+                            variant="danger"
+                            disabled={busy || isUploading}
+                            onClick={() => respondOffer(a, 'DECLINED')}
+                          >
+                            Decline Offer
+                          </Button>
+                          <Button
+                            disabled={busy || isUploading || !draft?.id}
+                            title={!draft?.id ? 'Upload signed Offer Letter PDF first' : 'Submit signed offer & accept'}
+                            onClick={() => respondOffer(a, 'ACCEPTED')}
+                          >
+                            <CheckCircle2 size={16} /> Accept Offer
+                          </Button>
+                        </div>
+                      </div>
+                      {!draft?.id && (
+                        <small style={{ color: '#0369a1', fontWeight: 600 }}>
+                          ℹ️ Upload your signed Offer Letter PDF above to enable the Accept Offer button.
+                        </small>
+                      )}
+                    </div>
+                  )}
+
+                  {offerStatus === 'ACCEPTED' && a.signedOfferLetterFileId && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        background: '#ffffff',
+                        border: '1px solid #86efac'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <CheckCircle2 size={18} color="#16a34a" />
+                        <div>
+                          <strong style={{ fontSize: 13.5, color: '#166534', display: 'block' }}>
+                            Signed Offer Letter: {a.signedOfferLetterName || 'Signed Offer Letter.pdf'}
+                          </strong>
+                          {a.signedOfferUploadedAt && (
+                            <small className="muted">
+                              Submitted on <DateFmt value={a.signedOfferUploadedAt} />
+                            </small>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mini-actions" style={{ display: 'flex', gap: 8 }}>
+                        <a
+                          className="mini-btn"
+                          href={fileUrl(a.signedOfferLetterFileId, true)}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
                         >
-                          Decline Offer
-                        </Button>
-                        <Button
-                          disabled={busy}
-                          onClick={() => respondOffer(a, 'ACCEPTED')}
+                          <ExternalLink size={13} /> Preview Signed PDF
+                        </a>
+                        <a
+                          className="mini-btn primary"
+                          href={fileUrl(a.signedOfferLetterFileId)}
+                          download
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
                         >
-                          <CheckCircle2 size={16} /> Accept Offer
-                        </Button>
+                          <Download size={13} /> Download Signed PDF
+                        </a>
                       </div>
                     </div>
                   )}
@@ -1741,6 +2026,46 @@ export function ApplicationTracking() {
                   style={{ textDecoration: 'none' }}
                 >
                   Download
+                </a>
+              </div>
+            </div>
+          )}
+
+          {selected.status === 'SELECTED' && selected.signedOfferLetterFileId && (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 10,
+                background: '#f0fdf4',
+                border: '1px solid #86efac',
+                marginBottom: 14,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap'
+              }}
+            >
+              <strong style={{ fontSize: 13, color: '#166534' }}>
+                Signed Offer: {selected.signedOfferLetterName || 'Signed Offer Letter.pdf'}
+              </strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <a
+                  className="mini-btn"
+                  href={fileUrl(selected.signedOfferLetterFileId, true)}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ textDecoration: 'none' }}
+                >
+                  Preview Signed
+                </a>
+                <a
+                  className="mini-btn primary"
+                  href={fileUrl(selected.signedOfferLetterFileId)}
+                  download
+                  style={{ textDecoration: 'none' }}
+                >
+                  Download Signed
                 </a>
               </div>
             </div>
