@@ -18,8 +18,6 @@ import {
   Target,
   MapPin,
   Award,
-  Calendar,
-  Sparkles,
   ExternalLink
 } from 'lucide-react';
 import {
@@ -222,7 +220,7 @@ function MarqueeTickerBar({
     looped.map((item, idx) => (
       <React.Fragment key={`${prefix}-${item.id}-${idx}`}>
         {renderItem(item)}
-        <span className="ticker-separator">✦</span>
+        <span className="ticker-separator" aria-hidden="true" />
       </React.Fragment>
     ));
 
@@ -230,7 +228,6 @@ function MarqueeTickerBar({
     <div className={`recruitment-ticker-bar ${barClassName}`.trim()} role="region" aria-label={ariaLabel}>
       <div className={`ticker-badge ${badgeClassName}`.trim()}>
         <span className="ticker-badge-dot" />
-        <Sparkles size={14} />
         <span>{label}</span>
       </div>
 
@@ -344,16 +341,23 @@ export default function Home() {
               className="ticker-item"
               title={`View ${j.company?.name || 'Company'} — ${j.title} and apply`}
             >
-              <span className="ticker-company">🔥 {j.company?.name || 'Recruiter'}</span>
+              <span className="ticker-company">{j.company?.name || 'Recruiter'}</span>
+              <span className="ticker-dot">—</span>
               <span className="ticker-role">{j.title}</span>
-              {salary && <span className="ticker-salary">💰 {salary}</span>}
+              {salary && (
+                <>
+                  <span className="ticker-dot">•</span>
+                  <span className="ticker-salary">{salary}</span>
+                </>
+              )}
               {deadline && (
-                <span className="ticker-deadline">
-                  <Calendar size={14} /> Apply by: {deadline}
-                </span>
+                <>
+                  <span className="ticker-dot">•</span>
+                  <span className="ticker-deadline">Apply by {deadline}</span>
+                </>
               )}
               <span className="ticker-apply-btn">
-                Apply Now <ArrowRight size={13} />
+                Apply <ArrowRight size={12} />
               </span>
             </Link>
           );
@@ -382,16 +386,23 @@ export default function Home() {
               }}
               title={`View ${opp.organization} — ${opp.title}`}
             >
-              <span className="ticker-company">🌟 {opp.organization}</span>
+              <span className="ticker-company">{opp.organization}</span>
+              <span className="ticker-dot">—</span>
               <span className="ticker-role">{opp.title}</span>
-              {opp.salary && <span className="ticker-salary">💰 {opp.salary}</span>}
+              {opp.salary && (
+                <>
+                  <span className="ticker-dot">•</span>
+                  <span className="ticker-salary">{opp.salary}</span>
+                </>
+              )}
               {deadline && (
-                <span className="ticker-deadline">
-                  <Calendar size={14} /> Apply by: {deadline}
-                </span>
+                <>
+                  <span className="ticker-dot">•</span>
+                  <span className="ticker-deadline">Apply by {deadline}</span>
+                </>
               )}
               <span className="ticker-apply-btn other-jobs-btn">
-                Apply Now <ArrowRight size={13} />
+                Apply <ArrowRight size={12} />
               </span>
             </button>
           );
@@ -599,10 +610,10 @@ export default function Home() {
                         color: '#475569'
                       }}
                     >
-                      {salary && <span>💰 Salary: <strong>{salary}</strong></span>}
-                      {j.workMode && <span>💼 {j.workMode}</span>}
-                      {j.location && <span>📍 {j.location}</span>}
-                      {deadline && <span>📅 Last Date: <strong>{deadline}</strong></span>}
+                      {salary && <span>Salary: <strong>{salary}</strong></span>}
+                      {j.workMode && <span>Mode: <strong>{j.workMode}</strong></span>}
+                      {j.location && <span>Location: <strong>{j.location}</strong></span>}
+                      {deadline && <span>Deadline: <strong>{deadline}</strong></span>}
                     </div>
                   </div>
                   <Link
@@ -620,7 +631,7 @@ export default function Home() {
             {otherOpportunities.map((opp) => {
               const deadline = formatTickerDeadline(opp.deadline);
               return (
-                <div className="home-opening-card" key={`popup-other-${opp.id}`}>
+                <div className="home-opening-card other-card" key={`popup-other-${opp.id}`}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span
@@ -652,9 +663,9 @@ export default function Home() {
                         color: '#475569'
                       }}
                     >
-                      {opp.salary && <span>💰 Salary: <strong>{opp.salary}</strong></span>}
-                      {opp.location && <span>📍 {opp.location}</span>}
-                      {deadline && <span>📅 Last Date: <strong>{deadline}</strong></span>}
+                      {opp.salary && <span>Salary: <strong>{opp.salary}</strong></span>}
+                      {opp.location && <span>Location: <strong>{opp.location}</strong></span>}
+                      {deadline && <span>Deadline: <strong>{deadline}</strong></span>}
                     </div>
                   </div>
                   <Button
