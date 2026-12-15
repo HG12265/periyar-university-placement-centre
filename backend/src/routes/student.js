@@ -117,6 +117,7 @@ r.get(
     const complete = [
       student.about,
       student.phone,
+      student.gender,
       student.photoFileId,
       student.education.length,
       student.skills.length,
@@ -127,8 +128,9 @@ r.get(
     ].filter(Boolean).length;
 
     res.json({
+      gender: student.gender || null,
       stats: {
-        profileCompletion: Math.round((complete / 9) * 100),
+        profileCompletion: Math.round((complete / 10) * 100),
         eligibleJobs: jobs,
         applications: applications.length,
         shortlisted: applications.filter((a) => a.status === 'SHORTLISTED').length,
@@ -157,13 +159,13 @@ r.patch(
   '/profile',
   asyncRoute(async (req, res) => {
     const allowed = {
-      about: cleaned(req.body.about, 4000),
-      phone: cleaned(req.body.phone, 30) || null,
+      ...(req.body.about !== undefined ? { about: cleaned(req.body.about, 4000) } : {}),
+      ...(req.body.phone !== undefined ? { phone: cleaned(req.body.phone, 30) || null } : {}),
       ...(req.body.gender !== undefined ? { gender: normalizeGender(req.body.gender) } : {}),
-      linkedin: urlOf(req.body.linkedin),
-      github: urlOf(req.body.github),
-      portfolio: urlOf(req.body.portfolio),
-      twitter: urlOf(req.body.twitter)
+      ...(req.body.linkedin !== undefined ? { linkedin: urlOf(req.body.linkedin) } : {}),
+      ...(req.body.github !== undefined ? { github: urlOf(req.body.github) } : {}),
+      ...(req.body.portfolio !== undefined ? { portfolio: urlOf(req.body.portfolio) } : {}),
+      ...(req.body.twitter !== undefined ? { twitter: urlOf(req.body.twitter) } : {})
     };
 
     const student = await db.student.update({
@@ -478,6 +480,7 @@ r.get(
     const { applications, ...rest } = job;
     res.json({
       ...rest,
+      studentGender: student.gender || null,
       applied: applications.length > 0,
       myApplication: applications[0] || null
     });
@@ -491,11 +494,20 @@ r.post(
   '/jobs/:id/apply',
   asyncRoute(async (req, res) => {
     const student = await studentFor(req);
+    const submittedGender =
+      req.body.gender !== undefined ? normalizeGender(req.body.gender) : null;
 
     const application = await db.$transaction(
       async (tx) => {
         // Lock student record to prevent race conditions exceeding 2 offer policy
         await tx.$queryRaw`SELECT id FROM Student WHERE id = ${student.id} FOR UPDATE`;
+
+        if (submittedGender && submittedGender !== student.gender) {
+          await tx.student.update({
+            where: { id: student.id },
+            data: { gender: submittedGender }
+          });
+        }
 
         const selected = await tx.application.count({
           where: activeOffersWhere(student.id)

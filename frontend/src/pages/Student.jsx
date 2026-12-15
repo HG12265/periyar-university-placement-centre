@@ -78,7 +78,8 @@ import {
  * recent application status, and coordinator announcements.
  */
 export function StudentDashboard() {
-  const { data, loading, error } = useLoad('/student/dashboard');
+  const { data, loading, error, reload } = useLoad('/student/dashboard');
+  const { execute: saveGender, busy: savingGender, error: genderError } = useAction();
 
   if (loading) return <Loading />;
   if (error) return <Notice type="error" message={error} />;
@@ -92,6 +93,52 @@ export function StudentDashboard() {
         title="Your Placement Dashboard"
         description="Career preparation, eligible opportunities and application progress—all in one place."
       />
+
+      {!data.gender && (
+        <div
+          style={{
+            marginBottom: 18,
+            padding: '14px 18px',
+            borderRadius: 12,
+            background: '#fffbeb',
+            border: '1.5px solid #fcd34d',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12
+          }}
+        >
+          <div>
+            <strong style={{ display: 'block', fontSize: 14, color: '#92400e' }}>
+              Complete Your Profile: Select Your Gender
+            </strong>
+            <small style={{ color: '#b45309' }}>
+              Required for university placement analytics and Excel reports. Click once to save.
+            </small>
+            {genderError && (
+              <div style={{ color: '#b91c1c', fontSize: 12, marginTop: 4 }}>{genderError}</div>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {['Male', 'Female', 'Other'].map((g) => (
+              <Button
+                key={g}
+                variant="outline"
+                disabled={savingGender}
+                onClick={async () => {
+                  const ok = await saveGender(() =>
+                    api.patch('/student/profile', { gender: g })
+                  );
+                  if (ok) reload();
+                }}
+              >
+                {g}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="role-welcome">
         <div>
@@ -250,7 +297,7 @@ export function StudentProfile() {
       <PageHeading
         eyebrow="Your professional identity"
         title="Student Profile"
-        description="University-managed details are protected. You can manage your contact links and Backlogs / Arrears details here."
+        description="University-managed academic records are protected. Select your Gender and manage your contact links and Backlogs / Arrears details here."
         action={<Button onClick={() => setEditing(true)}>Edit Profile</Button>}
       />
 
@@ -294,7 +341,32 @@ export function StudentProfile() {
             </div>
             <div className="info-pair">
               <small>Gender</small>
-              <strong>{data.gender || 'Not specified'}</strong>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                {['Male', 'Female', 'Other'].map((g) => {
+                  const active = data.gender === g;
+                  return (
+                    <button
+                      key={g}
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (active) return;
+                        const ok = await execute(() =>
+                          api.patch('/student/profile', { gender: g })
+                        );
+                        if (ok) reload();
+                      }}
+                      className={active ? 'mini-btn primary' : 'mini-btn'}
+                      style={{
+                        fontWeight: active ? 700 : 500,
+                        cursor: busy ? 'wait' : 'pointer'
+                      }}
+                    >
+                      {active ? `✓ ${g}` : g}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <div className="info-pair">
               <small>Backlogs / Arrears</small>
@@ -1141,6 +1213,7 @@ export function ApplyJob() {
   const navigate = useNavigate();
   const { data, loading, error } = useLoad(`/student/jobs/${jobId}`);
   const [coverLetter, setCoverLetter] = useState('');
+  const [genderChoice, setGenderChoice] = useState('');
   const [showCompany, setShowCompany] = useState(false);
   const { execute, message, error: saveError, busy } = useAction();
 
@@ -1378,6 +1451,23 @@ export function ApplyJob() {
                 Your active primary resume will be attached automatically. You can have a maximum of
                 two confirmed selected offers.
               </p>
+              {!data.studentGender && (
+                <label className="form-field" style={{ marginBottom: 12 }}>
+                  <span>
+                    Gender <em>*</em>
+                  </span>
+                  <select
+                    value={genderChoice}
+                    onChange={(e) => setGenderChoice(e.target.value)}
+                    required
+                  >
+                    <option value="">Choose Gender</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </label>
+              )}
               <label className="form-field">
                 <span>Cover Letter (Optional)</span>
                 <textarea
@@ -1390,11 +1480,15 @@ export function ApplyJob() {
               <Notice message={saveError} type="error" />
               <Notice message={message} />
               <Button
-                disabled={busy}
+                disabled={busy || (!data.studentGender && !genderChoice)}
                 onClick={async () => {
+                  if (!data.studentGender && !genderChoice) return;
                   if (!confirm('Submit your application?')) return;
                   const r = await execute(() =>
-                    api.post(`/student/jobs/${jobId}/apply`, { coverLetter })
+                    api.post(`/student/jobs/${jobId}/apply`, {
+                      coverLetter,
+                      ...(!data.studentGender && genderChoice ? { gender: genderChoice } : {})
+                    })
                   );
                   if (r) navigate('/dashboard/status');
                 }}

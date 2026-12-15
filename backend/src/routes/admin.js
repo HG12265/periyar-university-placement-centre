@@ -34,7 +34,8 @@ import {
   cleaned,
   integer,
   audit,
-  pageOf
+  pageOf,
+  normalizeGender
 } from '../lib/core.js';
 import { strongPassword } from './auth.js';
 import { jobInclude } from '../lib/jobs.js';
@@ -770,6 +771,26 @@ r.get(
     });
     if (!student) fail(404, 'Student not found');
     res.json(student);
+  })
+);
+
+r.patch(
+  '/students/:id',
+  asyncRoute(async (req, res) => {
+    const student = await db.student.findUnique({ where: { id: req.params.id } });
+    if (!student) fail(404, 'Student not found');
+
+    const nextGender =
+      req.body.gender !== undefined ? normalizeGender(req.body.gender) : undefined;
+    const updated = await db.student.update({
+      where: { id: student.id },
+      data: {
+        ...(nextGender !== undefined ? { gender: nextGender } : {})
+      }
+    });
+
+    await audit(req.user.id, 'UPDATE', 'student', student.id, { gender: updated.gender });
+    res.json(updated);
   })
 );
 

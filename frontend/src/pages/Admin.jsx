@@ -1955,9 +1955,11 @@ export function AdminReports() {
   const detailColumns = [
     { key: 'registrationNo', label: 'Reg. No.' },
     { key: 'name', label: 'Student' },
+    { key: 'gender', label: 'Gender', render: (r) => r.gender || '—' },
     { key: 'email', label: 'Email' },
     { key: 'company', label: 'Company' },
     { key: 'job', label: 'Job Title' },
+    { key: 'salary', label: 'Salary', render: (r) => r.salary || '—' },
     {
       key: 'offerStatus',
       label: 'Offer Status',
@@ -3428,6 +3430,15 @@ export function AdminStudents() {
       )
     },
     {
+      key: 'gender',
+      label: 'Gender',
+      render: (r) => (
+        <span style={{ fontSize: 13, color: r.gender ? '#0f233a' : '#94a3b8', fontWeight: r.gender ? 600 : 400 }}>
+          {r.gender || '—'}
+        </span>
+      )
+    },
+    {
       key: 'passingYear',
       label: 'Passing-Out Year',
       render: (r) => (
@@ -3755,7 +3766,32 @@ export function AdminStudents() {
           student={selectedStudent}
           onClose={() => setSelectedStudent(null)}
           extraActions={
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
+                <span>Gender:</span>
+                <select
+                  className="filter-dropdown"
+                  style={{ height: 32, padding: '0 8px', fontSize: 12.5 }}
+                  value={selectedStudent.gender || ''}
+                  onChange={async (e) => {
+                    const nextVal = e.target.value;
+                    const res = await execute(() =>
+                      api.patch(`/admin/students/${selectedStudent.id}`, { gender: nextVal })
+                    );
+                    if (res) {
+                      setSelectedStudent((prev) =>
+                        prev ? { ...prev, gender: res.data?.gender ?? (nextVal || null) } : null
+                      );
+                      reload();
+                    }
+                  }}
+                >
+                  <option value="">Not set</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
+              </label>
               <button
                 className="mini-btn"
                 onClick={async () => {
