@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { NavLink, Link, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -525,26 +525,126 @@ export function Button({
 }
 
 /**
- * Interactive Data Table with Search Filter and Pagination
+ * Recursively extracts visible text from rendered React table cells.
+ */
+function extractReactText(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) {
+    return node.map(extractReactText).filter(Boolean).join(' ');
+  }
+  if (React.isValidElement(node)) {
+    if (node.type === DateFmt && node.props?.value) {
+      return new Date(node.props.value).toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'Asia/Kolkata'
+      });
+    }
+    if (node.type === Badge && node.props?.value) {
+      return String(node.props.value).replaceAll('_', ' ');
+    }
+    if (node.props?.children !== undefined) {
+      return extractReactText(node.props.children);
+    }
+  }
+  return '';
+}
+
+/**
+ * Recursively extracts human-readable scalar values from nested row objects
+ * (e.g., row.user.fullName, row.department.name, row.student.registrationNo),
+ * ignoring internal IDs/hashes/tokens.
+ */
+function flattenSearchableFields(obj, depth = 0) {
+  if (obj === null || obj === undefined || depth > 3) return '';
+  if (typeof obj === 'string' || typeof obj === 'number') return String(obj);
+  if (Array.isArray(obj)) {
+    return obj
+      .slice(0, 25)
+      .map((item) => flattenSearchableFields(item, depth + 1))
+      .filter(Boolean)
+      .join(' ');
+  }
+  if (typeof obj === 'object') {
+    if (obj instanceof Date) return obj.toISOString();
+    const parts = [];
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === null || v === undefined || typeof v === 'boolean') continue;
+      if (
+        k === 'id' ||
+        k.endsWith('Id') ||
+        k.endsWith('Hash') ||
+        k.endsWith('Mime') ||
+        k.startsWith('password') ||
+        k.startsWith('_')
+      ) {
+        continue;
+      }
+      if (typeof v === 'string' || typeof v === 'number') {
+        parts.push(String(v));
+      } else if (typeof v === 'object') {
+        const nested = flattenSearchableFields(v, depth + 1);
+        if (nested) parts.push(nested);
+      }
+    }
+    return parts.join(' ');
+  }
+  return '';
+}
+
+const isActionColumn = (c) => {
+  if (!c) return true;
+  if (c.searchable === false) return true;
+  if (String(c.key || '').trim().toLowerCase() === 'select') return true;
+  if (typeof c.label === 'string') {
+    return ['actions', 'manage', 'action'].includes(c.label.trim().toLowerCase());
+  }
+  return false;
+};
+
+/**
+ * Interactive Data Table with Deep Search Filter and Pagination
  */
 export function DataTable({ columns = [], rows = [], onRowClick }) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
 
-  const filtered = rows.filter((row) =>
-    columns.some((c) =>
-      String(row[c.key] ?? '')
-        .toLowerCase()
-        .includes(query.toLowerCase())
-    )
+  const indexedRows = useMemo(
+    () =>
+      rows.map((row) => {
+        const colText = columns
+          .filter((c) => !isActionColumn(c))
+          .map((c) => {
+            if (c.searchValue) return String(c.searchValue(row) ?? '');
+            if (c.render) return extractReactText(c.render(row));
+            return flattenSearchableFields(row?.[c.key]);
+          })
+          .filter(Boolean)
+          .join(' ');
+        const rawText = flattenSearchableFields(row);
+        return {
+          row,
+          haystack: `${colText} ${rawText}`.toLowerCase()
+        };
+      }),
+    [rows, columns]
   );
+
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filtered = tokens.length
+    ? indexedRows
+        .filter((item) => tokens.every((t) => item.haystack.includes(t)))
+        .map((item) => item.row)
+    : rows;
 
   const per = 10;
   const shown = filtered.slice((page - 1) * per, page * per);
 
   useEffect(() => {
     setPage(1);
-  }, [query]);
+  }, [query, rows.length]);
 
   return (
     <div className="table-area">
@@ -557,6 +657,16 @@ export function DataTable({ columns = [], rows = [], onRowClick }) {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Quick filter records..."
           />
+          {query && (
+            <button
+              type="button"
+              className="filter-search-clear"
+              aria-label="Clear table filter"
+              onClick={() => setQuery('')}
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
         <span className="record-count">
           {filtered.length} {filtered.length === 1 ? 'record' : 'records'}
