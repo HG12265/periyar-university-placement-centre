@@ -672,11 +672,11 @@ r.post(
             offerResponseNote: note,
             ...(decision === 'ACCEPTED' && signedOfferFile
               ? {
-                  signedOfferLetterFileId: signedOfferFile.id,
-                  signedOfferLetterName: signedOfferFile.originalName,
-                  signedOfferLetterMime: signedOfferFile.mimeType,
-                  signedOfferUploadedAt: new Date()
-                }
+                signedOfferLetterFileId: signedOfferFile.id,
+                signedOfferLetterName: signedOfferFile.originalName,
+                signedOfferLetterMime: signedOfferFile.mimeType,
+                signedOfferUploadedAt: new Date()
+              }
               : {}),
             history: {
               create: {
