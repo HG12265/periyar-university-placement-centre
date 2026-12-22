@@ -35,7 +35,8 @@ import {
   integer,
   audit,
   pageOf,
-  normalizeGender
+  normalizeGender,
+  profileCompletionOf
 } from '../lib/core.js';
 import { strongPassword } from './auth.js';
 import { jobInclude } from '../lib/jobs.js';
@@ -692,6 +693,7 @@ const studentDirectoryHeaders = [
   ['programme', 'Programme', 28],
   ['year', 'Passing Year', 16],
   ['activeBacklogs', 'Active Backlogs', 16],
+  ['profileCompletion', 'Profile Completion (%)', 22],
   ['status', 'Account Status', 16],
   ['applicationsCount', 'Total Applications', 18]
 ];
@@ -716,7 +718,12 @@ r.get(
       orderBy: { registrationNo: 'asc' }
     });
 
-    res.json(students);
+    res.json(
+      students.map((s) => ({
+        ...s,
+        profileCompletion: profileCompletionOf(s)
+      }))
+    );
   })
 );
 
@@ -750,6 +757,7 @@ r.get(
       programme: s.programme?.name || '',
       year: s.passingYear || '',
       activeBacklogs: (s.backlogs || []).filter((b) => b.status === 'ACTIVE').length,
+      profileCompletion: profileCompletionOf(s),
       status: s.user?.status || 'ACTIVE',
       applicationsCount: s._count?.applications || 0
     }));

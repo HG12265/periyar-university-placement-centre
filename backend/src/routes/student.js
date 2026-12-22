@@ -31,6 +31,7 @@ import {
   integer,
   urlOf,
   normalizeGender,
+  profileCompletionOf,
   audit,
   notify
 } from '../lib/core.js';
@@ -114,23 +115,10 @@ r.get(
       })
     ]);
 
-    const complete = [
-      student.about,
-      student.phone,
-      student.gender,
-      student.photoFileId,
-      student.education.length,
-      student.skills.length,
-      student.projects.length,
-      student.internships.length,
-      student.certificates.length,
-      student.resumes.length
-    ].filter(Boolean).length;
-
     res.json({
       gender: student.gender || null,
       stats: {
-        profileCompletion: Math.round((complete / 10) * 100),
+        profileCompletion: profileCompletionOf(student),
         eligibleJobs: jobs,
         applications: applications.length,
         shortlisted: applications.filter((a) => a.status === 'SHORTLISTED').length,

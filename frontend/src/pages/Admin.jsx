@@ -3188,6 +3188,23 @@ export function AdminStudents() {
 
   const studentsList = data || [];
 
+  const getProfileCompletion = (s) => {
+    if (typeof s?.profileCompletion === 'number') return s.profileCompletion;
+    const done = [
+      s?.about,
+      s?.phone,
+      s?.gender,
+      s?.photoFileId,
+      s?.education?.length || 0,
+      s?.skills?.length || 0,
+      s?.projects?.length || 0,
+      s?.internships?.length || 0,
+      s?.certificates?.length || 0,
+      s?.resumes?.length || 0
+    ].filter(Boolean).length;
+    return Math.round((done / 10) * 100);
+  };
+
   // Derived options for dropdowns
   const deptList = departments || [];
   const selectedDeptObj = deptList.find((d) => d.id === deptFilter);
@@ -3291,6 +3308,8 @@ export function AdminStudents() {
       if (sortBy === 'dept') return (a.department?.name || '').localeCompare(b.department?.name || '');
       if (sortBy === 'batch_desc') return (b.passingYear || 0) - (a.passingYear || 0);
       if (sortBy === 'apps_desc') return (b._count?.applications || 0) - (a._count?.applications || 0);
+      if (sortBy === 'completion_desc') return getProfileCompletion(b) - getProfileCompletion(a);
+      if (sortBy === 'completion_asc') return getProfileCompletion(a) - getProfileCompletion(b);
       return 0;
     });
 
@@ -3481,6 +3500,54 @@ export function AdminStudents() {
       }
     },
     {
+      key: 'profileCompletion',
+      label: 'Profile Completion',
+      searchValue: (r) => `${getProfileCompletion(r)}%`,
+      render: (r) => {
+        const pct = getProfileCompletion(r);
+        const color =
+          pct >= 80 ? '#059669' : pct >= 50 ? '#0e7490' : pct >= 30 ? '#d97706' : '#dc2626';
+        const trackBg =
+          pct >= 80 ? '#d1fae5' : pct >= 50 ? '#cffafe' : pct >= 30 ? '#fef3c7' : '#fee2e2';
+        return (
+          <div style={{ minWidth: 108 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: 12,
+                fontWeight: 700,
+                color,
+                marginBottom: 4
+              }}
+            >
+              <span>{pct}%</span>
+            </div>
+            <div
+              style={{
+                width: '100%',
+                height: 7,
+                borderRadius: 999,
+                background: trackBg,
+                overflow: 'hidden'
+              }}
+            >
+              <div
+                style={{
+                  width: `${pct}%`,
+                  height: '100%',
+                  borderRadius: 999,
+                  background: color,
+                  transition: 'width 0.25s ease'
+                }}
+              />
+            </div>
+          </div>
+        );
+      }
+    },
+    {
       key: 'status',
       label: 'Status',
       render: (r) => <Badge value={r.user?.status || 'ACTIVE'} />
@@ -3654,6 +3721,8 @@ export function AdminStudents() {
             <option value="dept">Sort: Department (A–Z)</option>
             <option value="batch_desc">Sort: Passing-Out Year (Newest)</option>
             <option value="apps_desc">Sort: Most Applications</option>
+            <option value="completion_desc">Sort: Profile Completion (Highest)</option>
+            <option value="completion_asc">Sort: Profile Completion (Lowest)</option>
           </select>
 
           {isFiltered && (

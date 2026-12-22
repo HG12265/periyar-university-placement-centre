@@ -130,6 +130,27 @@ export const normalizeGender = (value) => {
 };
 
 /**
+ * Computes student profile completion percentage (0-100) using the standard
+ * 10-point placement readiness checklist shared across Student and Admin portals.
+ */
+export const profileCompletionOf = (student) => {
+  if (!student) return 0;
+  const complete = [
+    student.about,
+    student.phone,
+    student.gender,
+    student.photoFileId,
+    student.education?.length || 0,
+    student.skills?.length || 0,
+    student.projects?.length || 0,
+    student.internships?.length || 0,
+    student.certificates?.length || 0,
+    student.resumes?.length || 0
+  ].filter(Boolean).length;
+  return Math.round((complete / 10) * 100);
+};
+
+/**
  * Converts input to a unique array of non-empty strings.
  */
 export const listOf = (input) =>
