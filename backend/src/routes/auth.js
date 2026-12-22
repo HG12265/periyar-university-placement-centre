@@ -15,7 +15,6 @@
 
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import rateLimit from 'express-rate-limit';
 import nodemailer from 'nodemailer';
 import {
   db,
@@ -37,15 +36,6 @@ import {
 } from '../middleware/auth.js';
 
 const r = Router();
-
-// Rate limiter for authentication endpoints: max 15 requests per 15 minutes per IP
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 15,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  message: { error: 'Too many attempts. Try again later.' }
-});
 
 const duration = () => new Date(Date.now() + sessionHours() * 3600000);
 
@@ -161,7 +151,6 @@ async function mail(to, subject, body, html = null) {
 // ----------------------------------------------------------------------------
 r.post(
   '/login',
-  limiter,
   asyncRoute(async (req, res) => {
     const email = emailOf(req.body.email);
     const password = String(req.body.password || '');
@@ -224,7 +213,6 @@ r.post(
   '/change-password',
   requireAuth,
   csrf,
-  limiter,
   asyncRoute(async (req, res) => {
     const old = String(req.body.currentPassword || '');
     if (!req.user.passwordHash || !(await bcrypt.compare(old, req.user.passwordHash))) {
@@ -253,7 +241,6 @@ r.post(
 // ----------------------------------------------------------------------------
 r.post(
   '/activate',
-  limiter,
   asyncRoute(async (req, res) => {
     const token = required(req.body.token, 'Activation code', 150);
     const reg = required(req.body.registrationNo, 'Registration number', 50);
@@ -299,7 +286,6 @@ r.post(
 // ----------------------------------------------------------------------------
 r.post(
   '/forgot-password',
-  limiter,
   asyncRoute(async (req, res) => {
     const email = emailOf(req.body.email);
     const user = await db.user.findUnique({ where: { email } });
@@ -358,7 +344,6 @@ r.post(
 // ----------------------------------------------------------------------------
 r.post(
   '/reset-password',
-  limiter,
   asyncRoute(async (req, res) => {
     const token = required(req.body.token, 'Token', 150);
     const passwordHash = await bcrypt.hash(strongPassword(req.body.password), 12);
