@@ -134,6 +134,23 @@ export const studentHeaders = [
   ['offerStatus', 'Offer Response', 18]
 ];
 
+export const appliedStudentHeaders = [
+  ['registrationNo', 'Registration Number', 24],
+  ['name', 'Student Name', 28],
+  ['gender', 'Gender', 14],
+  ['email', 'Email', 32],
+  ['phone', 'Phone Number', 18],
+  ['department', 'Department', 25],
+  ['programme', 'Programme', 27],
+  ['year', 'Passing-Out Year', 18],
+  ['company', 'Company', 26],
+  ['job', 'Job Role', 26],
+  ['salary', 'Salary', 18],
+  ['appliedAt', 'Applied Date', 18],
+  ['status', 'Application Status', 18],
+  ['offerStatus', 'Offer Response', 18]
+];
+
 /**
  * Maps an application database record to a flat report row object.
  */
@@ -143,12 +160,14 @@ export function applicationRow(app) {
     name: app.student.user.fullName,
     gender: app.student.gender || '—',
     email: app.student.user.email,
+    phone: app.student.phone || '—',
     department: app.student.department.name,
     programme: app.student.programme.name,
     year: app.student.passingYear,
     company: app.job.company.name,
     job: app.job.title,
     salary: formatJobSalary(app.job),
+    appliedAt: app.createdAt.toISOString().slice(0, 10),
     date: (app.selectedAt || app.createdAt).toISOString().slice(0, 10),
     status: app.status,
     offerStatus: app.status === 'SELECTED' ? (app.offerStatus || 'PENDING') : '—'

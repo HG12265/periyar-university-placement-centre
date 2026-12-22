@@ -32,6 +32,7 @@ import {
   Companies,
   Coordinators,
   JobApprovals,
+  AdminAppliedStudents,
   AdminReports,
   AdminAnnouncements,
   AdminStudents,
@@ -219,6 +220,10 @@ export default function App() {
       <Route
         path="/admin/job-approvals"
         element={protectedRoute('UNIVERSITY_ADMIN', <JobApprovals />)}
+      />
+      <Route
+        path="/admin/applied-students"
+        element={protectedRoute('UNIVERSITY_ADMIN', <AdminAppliedStudents />)}
       />
       <Route
         path="/admin/create-drive"

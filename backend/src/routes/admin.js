@@ -47,6 +47,7 @@ import {
 import {
   workbookResponse,
   studentHeaders,
+  appliedStudentHeaders,
   applicationRow,
   applicationInclude
 } from '../lib/excel.js';
@@ -1765,6 +1766,118 @@ r.delete(
       title: existing.title
     });
     res.json({ message: `Removed job opportunity "${existing.title}"` });
+  })
+);
+
+// ----------------------------------------------------------------------------
+// 13. APPLIED STUDENTS PER APPROVED JOB & EXCEL EXPORT
+// ----------------------------------------------------------------------------
+r.get(
+  '/applied-students/jobs',
+  asyncRoute(async (req, res) => {
+    const [jobs, statusGroups] = await Promise.all([
+      db.job.findMany({
+        where: { approval: 'APPROVED' },
+        include: jobInclude,
+        orderBy: { createdAt: 'desc' }
+      }),
+      db.application.groupBy({
+        by: ['jobId', 'status'],
+        where: { job: { approval: 'APPROVED' } },
+        _count: { _all: true }
+      })
+    ]);
+
+    const countsMap = new Map();
+    for (const g of statusGroups) {
+      const entry = countsMap.get(g.jobId) || {
+        total: 0,
+        applied: 0,
+        shortlisted: 0,
+        selected: 0,
+        rejected: 0
+      };
+      const n = g._count._all;
+      entry.total += n;
+      if (g.status === 'APPLIED') entry.applied += n;
+      else if (g.status === 'SHORTLISTED') entry.shortlisted += n;
+      else if (g.status === 'SELECTED') entry.selected += n;
+      else if (g.status === 'REJECTED') entry.rejected += n;
+      countsMap.set(g.jobId, entry);
+    }
+
+    res.json(
+      jobs.map((j) => ({
+        ...j,
+        counts: countsMap.get(j.id) || {
+          total: 0,
+          applied: 0,
+          shortlisted: 0,
+          selected: 0,
+          rejected: 0
+        }
+      }))
+    );
+  })
+);
+
+r.get(
+  '/applied-students/jobs/:jobId',
+  asyncRoute(async (req, res) => {
+    const job = await db.job.findFirst({
+      where: { id: req.params.jobId, approval: 'APPROVED' },
+      include: jobInclude
+    });
+    if (!job) fail(404, 'Approved job not found');
+
+    const applications = await db.application.findMany({
+      where: { jobId: job.id },
+      include: {
+        history: { orderBy: { createdAt: 'asc' } },
+        student: { include: adminStudentInclude }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    const counts = {
+      total: applications.length,
+      applied: applications.filter((a) => a.status === 'APPLIED').length,
+      shortlisted: applications.filter((a) => a.status === 'SHORTLISTED').length,
+      selected: applications.filter((a) => a.status === 'SELECTED').length,
+      rejected: applications.filter((a) => a.status === 'REJECTED').length
+    };
+
+    res.json({ job, counts, applications });
+  })
+);
+
+r.get(
+  '/applied-students/export',
+  asyncRoute(async (req, res) => {
+    const jobId = req.query.jobId ? String(req.query.jobId) : null;
+    let job = null;
+    if (jobId) {
+      job = await db.job.findFirst({
+        where: { id: jobId, approval: 'APPROVED' },
+        include: { company: { select: { name: true } } }
+      });
+      if (!job) fail(404, 'Approved job not found');
+    }
+
+    const apps = await db.application.findMany({
+      where: job ? { jobId: job.id } : { job: { approval: 'APPROVED' } },
+      include: applicationInclude,
+      orderBy: [{ job: { title: 'asc' } }, { createdAt: 'desc' }]
+    });
+
+    const filename = job
+      ? `${job.company?.name || 'company'}_${job.title}_applied_students`
+      : 'all_approved_jobs_applied_students';
+
+    await audit(req.user.id, 'EXPORT', 'applied-students', job?.id || null, {
+      records: apps.length
+    });
+    await workbookResponse(res, filename, appliedStudentHeaders, apps.map(applicationRow));
   })
 );
 

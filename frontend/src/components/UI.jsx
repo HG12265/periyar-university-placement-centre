@@ -82,6 +82,7 @@ export const menus = {
     ['students', 'Students', '/admin/students'],
     ['companies', 'Companies', '/admin/companies'],
     ['approvals', 'Job Approvals', '/admin/job-approvals'],
+    ['applications', 'Applied Students', '/admin/applied-students'],
     ['calendar', 'Create Drive', '/admin/create-drive'],
     ['attend', 'Drive Attend', '/admin/drive-attend'],
     ['departments', 'Departments', '/admin/departments'],
@@ -942,6 +943,12 @@ export function useLoad(url, dependencies = []) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
+    if (!url) {
+      setData(null);
+      setError('');
+      setLoading(false);
+      return;
+    }
     let active = true;
     setLoading(true);
     api

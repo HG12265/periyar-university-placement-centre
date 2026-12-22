@@ -27,7 +27,9 @@ import {
   CheckCircle2,
   Pencil,
   ExternalLink,
-  BriefcaseBusiness
+  BriefcaseBusiness,
+  Award,
+  Download
 } from 'lucide-react';
 import {
   BarChart,
@@ -5828,6 +5830,867 @@ export function AdminOtherOpportunities() {
             />
           </CrudForm>
         </Modal>
+      )}
+    </>
+  );
+}
+
+/**
+ * -----------------------------------------------------------------------------
+ * 12. AdminAppliedStudents
+ * -----------------------------------------------------------------------------
+ * Browse all approved jobs and drill down into applied students per job with
+ * candidate details, resume profile viewer, applied counts, and Excel export.
+ */
+export function AdminAppliedStudents() {
+  const { data: approvedJobs, loading: jobsLoading, error: jobsError } = useLoad(
+    '/admin/applied-students/jobs'
+  );
+  const [selectedJobId, setSelectedJobId] = useState(null);
+  const {
+    data: detail,
+    loading: detailLoading,
+    error: detailError
+  } = useLoad(selectedJobId ? `/admin/applied-students/jobs/${selectedJobId}` : null, [
+    selectedJobId
+  ]);
+
+  const [selectedApp, setSelectedApp] = useState(null);
+  const [companyModal, setCompanyModal] = useState(null);
+
+  // View 1 filters (Approved Jobs Overview)
+  const [jobSearch, setJobSearch] = useState('');
+  const [jobTab, setJobTab] = useState('ALL');
+  const [companyFilter, setCompanyFilter] = useState('ALL');
+  const [jobSort, setJobSort] = useState('most_applied');
+
+  // View 2 filters (Applied Students Drill-Down)
+  const [studentSearch, setStudentSearch] = useState('');
+  const [statusTab, setStatusTab] = useState('ALL');
+  const [deptFilter, setDeptFilter] = useState('ALL');
+  const [genderFilter, setGenderFilter] = useState('ALL');
+  const [studentSort, setStudentSort] = useState('newest');
+
+  const jobs = approvedJobs || [];
+  const totalAppliedAcrossAll = jobs.reduce((sum, j) => sum + (j.counts?.total || 0), 0);
+  const jobsWithApplicants = jobs.filter((j) => (j.counts?.total || 0) > 0).length;
+  const totalSelectedAcrossAll = jobs.reduce((sum, j) => sum + (j.counts?.selected || 0), 0);
+  const activeWindowJobs = jobs.filter(
+    (j) => j.active && !j.archived && new Date(j.deadline).getTime() >= Date.now()
+  ).length;
+
+  const uniqueCompanies = Array.from(
+    new Set(jobs.map((j) => j.company?.name).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const jobTabCounts = {
+    ALL: jobs.length,
+    WITH_APPS: jobsWithApplicants,
+    ACTIVE: activeWindowJobs,
+    CLOSED: jobs.filter((j) => new Date(j.deadline).getTime() < Date.now()).length,
+    ZERO_APPS: jobs.filter((j) => (j.counts?.total || 0) === 0).length
+  };
+
+  const isJobFiltered =
+    jobSearch.trim() !== '' ||
+    jobTab !== 'ALL' ||
+    companyFilter !== 'ALL' ||
+    jobSort !== 'most_applied';
+
+  function resetJobFilters() {
+    setJobSearch('');
+    setJobTab('ALL');
+    setCompanyFilter('ALL');
+    setJobSort('most_applied');
+  }
+
+  const filteredJobs = jobs
+    .filter((j) => {
+      const count = j.counts?.total || 0;
+      const isExpired = new Date(j.deadline).getTime() < Date.now();
+      if (jobTab === 'WITH_APPS' && count === 0) return false;
+      if (jobTab === 'ACTIVE' && (!j.active || j.archived || isExpired)) return false;
+      if (jobTab === 'CLOSED' && !isExpired) return false;
+      if (jobTab === 'ZERO_APPS' && count > 0) return false;
+
+      if (companyFilter !== 'ALL' && j.company?.name !== companyFilter) return false;
+
+      if (jobSearch.trim()) {
+        const q = jobSearch.toLowerCase();
+        const matchTitle = j.title?.toLowerCase().includes(q);
+        const matchCompany = j.company?.name?.toLowerCase().includes(q);
+        const matchLoc = j.location?.toLowerCase().includes(q);
+        const matchType = j.jobType?.toLowerCase().includes(q);
+        if (!matchTitle && !matchCompany && !matchLoc && !matchType) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (jobSort === 'most_applied') return (b.counts?.total || 0) - (a.counts?.total || 0);
+      if (jobSort === 'newest') return new Date(b.createdAt) - new Date(a.createdAt);
+      if (jobSort === 'deadline') return new Date(a.deadline) - new Date(b.deadline);
+      if (jobSort === 'title') return (a.title || '').localeCompare(b.title || '');
+      if (jobSort === 'company')
+        return (a.company?.name || '').localeCompare(b.company?.name || '');
+      return 0;
+    });
+
+  function resetStudentFilters() {
+    setStudentSearch('');
+    setStatusTab('ALL');
+    setDeptFilter('ALL');
+    setGenderFilter('ALL');
+    setStudentSort('newest');
+  }
+
+  const currentJob =
+    detail?.job || jobs.find((j) => j.id === selectedJobId) || null;
+  const applications = detail?.applications || [];
+  const counts = detail?.counts || currentJob?.counts || {
+    total: 0,
+    applied: 0,
+    shortlisted: 0,
+    selected: 0,
+    rejected: 0
+  };
+
+  const deptOptions = Array.from(
+    new Set(applications.map((a) => a.student?.department?.name).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const isStudentFiltered =
+    studentSearch.trim() !== '' ||
+    statusTab !== 'ALL' ||
+    deptFilter !== 'ALL' ||
+    genderFilter !== 'ALL' ||
+    studentSort !== 'newest';
+
+  const filteredApplications = applications
+    .filter((a) => {
+      if (statusTab !== 'ALL' && a.status !== statusTab) return false;
+      if (deptFilter !== 'ALL' && a.student?.department?.name !== deptFilter) return false;
+      if (genderFilter !== 'ALL' && (a.student?.gender || '') !== genderFilter) return false;
+
+      if (studentSearch.trim()) {
+        const q = studentSearch.toLowerCase();
+        const matchReg = a.student?.registrationNo?.toLowerCase().includes(q);
+        const matchName = a.student?.user?.fullName?.toLowerCase().includes(q);
+        const matchEmail = a.student?.user?.email?.toLowerCase().includes(q);
+        const matchPhone = a.student?.phone?.toLowerCase().includes(q);
+        const matchDept = a.student?.department?.name?.toLowerCase().includes(q);
+        const matchProg = a.student?.programme?.name?.toLowerCase().includes(q);
+        if (
+          !matchReg &&
+          !matchName &&
+          !matchEmail &&
+          !matchPhone &&
+          !matchDept &&
+          !matchProg
+        ) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (studentSort === 'newest') return new Date(b.createdAt) - new Date(a.createdAt);
+      if (studentSort === 'oldest') return new Date(a.createdAt) - new Date(b.createdAt);
+      if (studentSort === 'name')
+        return (a.student?.user?.fullName || '').localeCompare(
+          b.student?.user?.fullName || ''
+        );
+      if (studentSort === 'regNo')
+        return (a.student?.registrationNo || '').localeCompare(
+          b.student?.registrationNo || ''
+        );
+      if (studentSort === 'department')
+        return (a.student?.department?.name || '').localeCompare(
+          b.student?.department?.name || ''
+        );
+      return 0;
+    });
+
+  const formatJobSalary = (j) => {
+    if (!j) return 'Disclosed on interview';
+    if (j.salaryMin && j.salaryMax) {
+      return `${j.salaryMin}–${j.salaryMax} ${j.salaryUnit || 'LPA'}`;
+    }
+    if (j.salaryMin || j.salaryMax) {
+      return `${j.salaryMin || j.salaryMax} ${j.salaryUnit || 'LPA'}`;
+    }
+    return 'Disclosed on interview';
+  };
+
+  const applicantColumns = [
+    {
+      key: 'registrationNo',
+      label: 'Reg. No.',
+      render: (r) => (
+        <strong style={{ fontSize: 12.5, color: '#0f233a' }}>
+          {r.student?.registrationNo || '—'}
+        </strong>
+      )
+    },
+    {
+      key: 'name',
+      label: 'Student',
+      render: (r) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {r.student?.photoFileId ? (
+            <img
+              src={fileUrl(r.student.photoFileId)}
+              alt={r.student?.user?.fullName}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: '50%',
+                objectFit: 'cover',
+                border: '1px solid #cbd5e1',
+                flexShrink: 0
+              }}
+              crossOrigin="anonymous"
+            />
+          ) : (
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: '50%',
+                background: '#e2e8f0',
+                color: '#475569',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 12,
+                fontWeight: 700,
+                flexShrink: 0
+              }}
+            >
+              {(r.student?.user?.fullName || 'S').slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div>
+            <div style={{ fontWeight: 600, color: '#0f233a' }}>
+              {r.student?.user?.fullName || '—'}
+            </div>
+            <div style={{ fontSize: 11.5, color: '#64748b' }}>
+              {r.student?.user?.email || '—'}
+            </div>
+          </div>
+        </div>
+      )
+    },
+    {
+      key: 'gender',
+      label: 'Gender',
+      render: (r) => r.student?.gender || '—'
+    },
+    {
+      key: 'phone',
+      label: 'Phone Number',
+      render: (r) => r.student?.phone || '—'
+    },
+    {
+      key: 'department',
+      label: 'Department & Programme',
+      render: (r) => (
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 500, color: '#1e293b' }}>
+            {r.student?.department?.name || '—'}
+          </div>
+          <div style={{ fontSize: 11.5, color: '#64748b' }}>
+            {r.student?.programme?.name || '—'} · Batch {r.student?.passingYear || '—'}
+          </div>
+        </div>
+      )
+    },
+    {
+      key: 'createdAt',
+      label: 'Applied On',
+      render: (r) => <DateFmt value={r.createdAt} />
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <Badge value={r.status} />
+          {r.status === 'SELECTED' && (
+            <small style={{ fontSize: 11, fontWeight: 600, color: '#0e7490' }}>
+              Offer: {r.offerStatus || 'PENDING'}
+            </small>
+          )}
+        </div>
+      )
+    },
+    {
+      key: 'actions',
+      label: 'Actions',
+      render: (r) => (
+        <button
+          className="mini-btn primary"
+          onClick={() => setSelectedApp(r)}
+          style={{ fontWeight: 600 }}
+        >
+          View Resume
+        </button>
+      )
+    }
+  ];
+
+  return (
+    <>
+      <Notice message={jobsError || (selectedJobId ? detailError : '')} type="error" />
+
+      {/* VIEW 1: APPROVED JOBS LIST */}
+      {!selectedJobId && (
+        <>
+          <PageHeading
+            eyebrow="Application monitoring"
+            title="Applied Students"
+            description="View all approved campus job postings. Click any job below to view applied counts, student details, and download Excel reports."
+            action={
+              totalAppliedAcrossAll > 0 && (
+                <ExportButton
+                  onClick={() =>
+                    download(
+                      '/admin/applied-students/export',
+                      'all_approved_jobs_applied_students.xlsx'
+                    )
+                  }
+                />
+              )
+            }
+          />
+
+          <StatGrid
+            items={[
+              {
+                label: 'Approved Jobs',
+                value: jobs.length,
+                icon: 'approvals',
+                note: `${activeWindowJobs} open now`
+              },
+              {
+                label: 'Total Applications',
+                value: totalAppliedAcrossAll,
+                icon: 'applications',
+                note: 'Across approved jobs'
+              },
+              {
+                label: 'Jobs With Applicants',
+                value: jobsWithApplicants,
+                icon: 'jobs',
+                note: `${jobs.length - jobsWithApplicants} zero applicants`
+              },
+              {
+                label: 'Selected Candidates',
+                value: totalSelectedAcrossAll,
+                icon: 'reports',
+                note: 'Offers issued'
+              }
+            ]}
+          />
+
+          <div className="filter-panel">
+            <div className="filter-pill-row">
+              {[
+                { id: 'ALL', label: 'All Approved Jobs' },
+                { id: 'WITH_APPS', label: 'With Applied Students' },
+                { id: 'ACTIVE', label: 'Active Window' },
+                { id: 'CLOSED', label: 'Deadline Closed' },
+                { id: 'ZERO_APPS', label: 'Zero Applicants' }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  className={`filter-pill ${jobTab === tab.id ? 'active' : ''}`}
+                  onClick={() => setJobTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  <span className="pill-count">{jobTabCounts[tab.id] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="filter-inputs-grid">
+              <div className="filter-search-wrap">
+                <Search size={15} className="search-icon" />
+                <input
+                  type="text"
+                  placeholder="Search approved job title, company name, location..."
+                  value={jobSearch}
+                  onChange={(e) => setJobSearch(e.target.value)}
+                />
+                {jobSearch && (
+                  <button className="filter-search-clear" onClick={() => setJobSearch('')}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <select
+                className="filter-dropdown"
+                value={companyFilter}
+                onChange={(e) => setCompanyFilter(e.target.value)}
+              >
+                <option value="ALL">All Companies ({uniqueCompanies.length})</option>
+                {uniqueCompanies.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="filter-dropdown"
+                value={jobSort}
+                onChange={(e) => setJobSort(e.target.value)}
+              >
+                <option value="most_applied">Sort: Most Applied Students</option>
+                <option value="newest">Sort: Newest Postings</option>
+                <option value="deadline">Sort: Deadline Soonest</option>
+                <option value="title">Sort: Job Title (A–Z)</option>
+                <option value="company">Sort: Company Name (A–Z)</option>
+              </select>
+
+              {isJobFiltered && (
+                <button className="filter-reset-action" onClick={resetJobFilters}>
+                  <RotateCcw size={13} /> Reset Filters
+                </button>
+              )}
+            </div>
+
+            <div className="filter-meta-bar">
+              <span>
+                Showing <strong>{filteredJobs.length}</strong> of <strong>{jobs.length}</strong> approved jobs
+                {isJobFiltered && ' (filtered)'}
+              </span>
+              {isJobFiltered && (
+                <span style={{ color: '#0e7043' }}>✓ Filters Active</span>
+              )}
+            </div>
+          </div>
+
+          {jobsLoading ? (
+            <Loading />
+          ) : jobs.length === 0 ? (
+            <Card>
+              <Empty
+                title="No Approved Jobs Available"
+                text="Once recruiters post jobs and Placement Administration approves them, they will appear here with applied student details."
+              />
+            </Card>
+          ) : filteredJobs.length === 0 ? (
+            <Card>
+              <div className="filter-empty-state">
+                <SlidersHorizontal size={34} style={{ color: '#94a3b8' }} />
+                <strong>No matching approved jobs found</strong>
+                <span>Try clearing your search query or selecting another filter tab.</span>
+                {isJobFiltered && (
+                  <div style={{ marginTop: 8 }}>
+                    <Button variant="outline" icon={RotateCcw} onClick={resetJobFilters}>
+                      Clear Filters
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </Card>
+          ) : (
+            <div className="applicants-jobs-grid">
+              {filteredJobs.map((job) => {
+                const count = job.counts?.total || 0;
+                const shortlisted = job.counts?.shortlisted || 0;
+                const selectedCount = job.counts?.selected || 0;
+                const isExpired = new Date(job.deadline).getTime() < Date.now();
+
+                return (
+                  <div
+                    key={job.id}
+                    className="applicant-job-card"
+                    onClick={() => {
+                      resetStudentFilters();
+                      setSelectedJobId(job.id);
+                    }}
+                  >
+                    <div
+                      className={`applicant-job-card-top ${count > 0 ? 'has-applicants' : ''}`}
+                    />
+                    <div className="applicant-job-card-body">
+                      <div className="applicant-job-card-header">
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: '#0e7490',
+                              marginBottom: 4,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 5
+                            }}
+                          >
+                            <Building2 size={13} /> {job.company?.name || 'Company'}
+                          </div>
+                          <h3 className="applicant-job-card-title">{job.title}</h3>
+                        </div>
+                        <div className="applicant-job-badges">
+                          <Badge value="APPROVED" />
+                          <Badge
+                            value={job.archived ? 'Archived' : job.active ? 'Active' : 'Inactive'}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="applicant-job-meta-list">
+                        <div className="applicant-job-meta-item">
+                          <BriefcaseBusiness size={14} />
+                          <span>
+                            {job.jobType} · {job.workMode || 'On-site'} · Openings:{' '}
+                            <strong>{job.openings ?? 0}</strong>
+                          </span>
+                        </div>
+                        <div className="applicant-job-meta-item">
+                          <MapPin size={14} />
+                          <span>{job.location}</span>
+                        </div>
+                        <div className="applicant-job-meta-item">
+                          <Award size={14} />
+                          <span>Package: {formatJobSalary(job)}</span>
+                        </div>
+                        <div className="applicant-job-meta-item">
+                          <Calendar size={14} />
+                          <span>
+                            Deadline: <DateFmt value={job.deadline} />
+                          </span>
+                          {isExpired && (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                fontSize: 10,
+                                fontWeight: 700,
+                                background: '#fef2f2',
+                                color: '#b91c1c',
+                                border: '1px solid #fecaca',
+                                padding: '1px 6px',
+                                borderRadius: 999,
+                                marginLeft: 6
+                              }}
+                            >
+                              <AlertCircle size={10} /> Closed
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        className={`applicant-count-banner ${count > 0 ? 'active-applicants' : ''}`}
+                      >
+                        <span
+                          className={`applicant-count-number ${count > 0 ? 'active-applicants' : ''}`}
+                        >
+                          <Users size={16} />
+                          {count} {count === 1 ? 'Student Applied' : 'Students Applied'}
+                        </span>
+                        {(shortlisted > 0 || selectedCount > 0) && (
+                          <span className="applicant-count-sub">
+                            {selectedCount > 0
+                              ? `${selectedCount} Selected`
+                              : `${shortlisted} Shortlisted`}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+                        <button
+                          className="btn btn-primary"
+                          style={{ flex: 1, justifyContent: 'center' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            resetStudentFilters();
+                            setSelectedJobId(job.id);
+                          }}
+                        >
+                          View Applied ({count}) →
+                        </button>
+                        {count > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            title={`Download Excel report for ${job.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              download(
+                                `/admin/applied-students/export?jobId=${job.id}`,
+                                `${(job.company?.name || 'company').replace(/\s+/g, '_')}_${(job.title || 'job').replace(/\s+/g, '_')}_applied_students.xlsx`
+                              );
+                            }}
+                          >
+                            <Download size={16} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* VIEW 2: SELECTED APPROVED JOB -> APPLIED STUDENTS LIST */}
+      {selectedJobId && (
+        <>
+          <div className="applicant-drill-header">
+            <div className="applicant-drill-left">
+              <Button
+                icon={ArrowLeft}
+                variant="outline"
+                onClick={() => {
+                  setSelectedJobId(null);
+                  setSelectedApp(null);
+                  resetStudentFilters();
+                }}
+              >
+                Back to Approved Jobs
+              </Button>
+              <div className="applicant-drill-info">
+                <h2 className="applicant-drill-title">
+                  {currentJob?.title || 'Loading job...'}
+                </h2>
+                <div className="applicant-drill-sub">
+                  <strong>{currentJob?.company?.name || 'Company'}</strong>
+                  <span>·</span>
+                  <span>{currentJob?.jobType || '—'}</span>
+                  <span>·</span>
+                  <span>{currentJob?.location || '—'}</span>
+                  {currentJob?.deadline && (
+                    <>
+                      <span>·</span>
+                      <span>
+                        Deadline: <DateFmt value={currentJob.deadline} />
+                      </span>
+                    </>
+                  )}
+                  <span>·</span>
+                  <strong style={{ color: '#0e7043' }}>
+                    Total Applied: {counts.total}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="applicant-drill-controls">
+              <select
+                className="job-switch-select"
+                value={selectedJobId}
+                onChange={(e) => {
+                  resetStudentFilters();
+                  setSelectedJobId(e.target.value);
+                }}
+              >
+                {jobs.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.company?.name} — {j.title} ({j.counts?.total || 0} applied)
+                  </option>
+                ))}
+              </select>
+
+              {currentJob?.company && (
+                <Button
+                  variant="outline"
+                  icon={Building2}
+                  onClick={() => setCompanyModal(currentJob.company)}
+                >
+                  Company Profile
+                </Button>
+              )}
+
+              <ExportButton
+                onClick={() =>
+                  download(
+                    `/admin/applied-students/export?jobId=${selectedJobId}`,
+                    `${(currentJob?.company?.name || 'company').replace(/\s+/g, '_')}_${(currentJob?.title || 'job').replace(/\s+/g, '_')}_applied_students.xlsx`
+                  )
+                }
+              />
+            </div>
+          </div>
+
+          <StatGrid
+            items={[
+              {
+                label: 'Total Applied Students',
+                value: counts.total,
+                icon: 'coordinators',
+                note: 'Submitted applications'
+              },
+              {
+                label: 'Applied / Pending',
+                value: counts.applied,
+                icon: 'applications',
+                note: 'Awaiting review'
+              },
+              {
+                label: 'Shortlisted',
+                value: counts.shortlisted,
+                icon: 'approvals',
+                note: 'Progressed in drive'
+              },
+              {
+                label: 'Selected / Hired',
+                value: counts.selected,
+                icon: 'reports',
+                note: `${counts.rejected} rejected`
+              }
+            ]}
+          />
+
+          <div className="filter-panel">
+            <div className="filter-pill-row">
+              {[
+                { id: 'ALL', label: 'All Applied' },
+                { id: 'APPLIED', label: 'Applied' },
+                { id: 'SHORTLISTED', label: 'Shortlisted' },
+                { id: 'SELECTED', label: 'Selected' },
+                { id: 'REJECTED', label: 'Rejected' }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  className={`filter-pill ${statusTab === t.id ? 'active' : ''}`}
+                  onClick={() => setStatusTab(t.id)}
+                >
+                  <span>{t.label}</span>
+                  <span className="pill-count">
+                    {t.id === 'ALL'
+                      ? counts.total
+                      : counts[t.id.toLowerCase()] ?? 0}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="filter-inputs-grid">
+              <div className="filter-search-wrap">
+                <Search size={15} className="search-icon" />
+                <input
+                  type="text"
+                  placeholder="Search student name, reg no, email, phone, department..."
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                />
+                {studentSearch && (
+                  <button
+                    className="filter-search-clear"
+                    onClick={() => setStudentSearch('')}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <select
+                className="filter-dropdown"
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+              >
+                <option value="ALL">All Departments ({deptOptions.length})</option>
+                {deptOptions.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="filter-dropdown"
+                value={genderFilter}
+                onChange={(e) => setGenderFilter(e.target.value)}
+              >
+                <option value="ALL">All Genders</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+
+              <select
+                className="filter-dropdown"
+                value={studentSort}
+                onChange={(e) => setStudentSort(e.target.value)}
+              >
+                <option value="newest">Sort: Applied Date (Newest)</option>
+                <option value="oldest">Sort: Applied Date (Oldest)</option>
+                <option value="name">Sort: Student Name (A–Z)</option>
+                <option value="regNo">Sort: Reg. No. (Asc)</option>
+                <option value="department">Sort: Department (A–Z)</option>
+              </select>
+
+              {isStudentFiltered && (
+                <button className="filter-reset-action" onClick={resetStudentFilters}>
+                  <RotateCcw size={13} /> Reset Filters
+                </button>
+              )}
+            </div>
+
+            <div className="filter-meta-bar">
+              <span>
+                Showing <strong>{filteredApplications.length}</strong> of{' '}
+                <strong>{applications.length}</strong> applied students
+                {isStudentFiltered && ' (filtered)'}
+              </span>
+              {isStudentFiltered && (
+                <span style={{ color: '#0e7043' }}>✓ Filters Active</span>
+              )}
+            </div>
+          </div>
+
+          {detailLoading ? (
+            <Loading />
+          ) : applications.length === 0 ? (
+            <Card>
+              <Empty
+                title="No Students Applied Yet"
+                text={`No candidates have applied to "${currentJob?.title || 'this job'}" yet.`}
+              />
+            </Card>
+          ) : filteredApplications.length === 0 ? (
+            <Card>
+              <div className="filter-empty-state">
+                <SlidersHorizontal size={34} style={{ color: '#94a3b8' }} />
+                <strong>No matching students found</strong>
+                <span>Try adjusting your search or filter selections.</span>
+                {isStudentFiltered && (
+                  <div style={{ marginTop: 8 }}>
+                    <Button variant="outline" icon={RotateCcw} onClick={resetStudentFilters}>
+                      Clear Filters
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </Card>
+          ) : (
+            <Card>
+              <DataTable rows={filteredApplications} columns={applicantColumns} />
+            </Card>
+          )}
+        </>
+      )}
+
+      {selectedApp && (
+        <StudentResumeModal
+          student={selectedApp.student}
+          application={{ ...selectedApp, job: currentJob || selectedApp.job }}
+          onClose={() => setSelectedApp(null)}
+        />
+      )}
+
+      {companyModal && (
+        <CompanyProfileModal
+          company={companyModal}
+          onClose={() => setCompanyModal(null)}
+        />
       )}
     </>
   );
