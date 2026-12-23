@@ -40,6 +40,7 @@ import {
 } from '../lib/core.js';
 import { strongPassword } from './auth.js';
 import { jobInclude } from '../lib/jobs.js';
+import { notifyCoordinatorsJobApproved } from '../lib/jobEmails.js';
 import {
   ADMIN_AUDIENCES,
   announcementInclude,
@@ -584,7 +585,12 @@ r.patch(
 
     const job = await db.job.findUnique({
       where: { id: req.params.id },
-      include: { company: true }
+      include: {
+        company: true,
+        departments: true,
+        programmes: true,
+        years: true
+      }
     });
     if (!job) fail(404, 'Job not found');
     if (job.approval !== 'PENDING') fail(409, 'Only pending jobs can be reviewed');
@@ -610,6 +616,9 @@ r.patch(
     });
 
     await audit(req.user.id, 'REVIEW_JOB', 'job', job.id, { approval });
+    if (approval === 'APPROVED') {
+      await notifyCoordinatorsJobApproved(job);
+    }
     res.json(updated);
   })
 );

@@ -46,6 +46,7 @@ import {
 import { canTransition, canAcceptOffer, activeOffersWhere } from '../lib/policies.js';
 import { buildCompanyAnalytics } from '../lib/analytics.js';
 import { cleanupFileAsset } from '../lib/announcements.js';
+import { notifyAdminNewJob } from '../lib/jobEmails.js';
 
 const r = Router();
 
@@ -180,6 +181,7 @@ r.post(
     });
 
     await audit(req.user.id, 'CREATE_JOB', 'job', item.id);
+    await notifyAdminNewJob(item);
     res.status(201).json(item);
   })
 );
