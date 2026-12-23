@@ -13,6 +13,7 @@
  * - POST /api/auth/reset-password  - Verifies reset token and updates account credentials.
  */
 
+import fs from 'node:fs';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
@@ -81,66 +82,62 @@ async function newSession(req, res, user) {
  * Uses IPv4 and strict timeouts to prevent hanging on Linux/cPanel shared servers.
  */
 async function mail(to, subject, body, html = null) {
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD) {
-    const isGmail = process.env.SMTP_HOST.includes('gmail');
-    const port = Number(process.env.SMTP_PORT) || 587;
-    const isSecure = port === 465;
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASSWORD) {
+    console.warn(`[Email Skipped] SMTP env vars missing for ${to}`);
+    return false;
+  }
 
-    const trySend = async (transportConfig, label) => {
-      const transport = nodemailer.createTransport(transportConfig);
+  const host = String(process.env.SMTP_HOST).trim();
+  const isGmail = host.toLowerCase().includes('gmail');
+  const configuredPort = Number(process.env.SMTP_PORT) || (isGmail ? 465 : 587);
+
+  // Build ordered attempts: for Gmail prefer SSL port 465 first (works reliably on cPanel & avoids 587 timeouts),
+  // then fall back to STARTTLS port 587.
+  const attempts = isGmail
+    ? [
+        { host: 'smtp.gmail.com', port: 465, secure: true, label: 'Gmail SSL 465' },
+        { host: 'smtp.gmail.com', port: 587, secure: false, label: 'Gmail TLS 587' }
+      ]
+    : [
+        {
+          host,
+          port: configuredPort,
+          secure: configuredPort === 465,
+          label: `SMTP ${configuredPort}`
+        }
+      ];
+
+  for (const attempt of attempts) {
+    try {
+      const transport = nodemailer.createTransport({
+        host: attempt.host,
+        port: attempt.port,
+        secure: attempt.secure,
+        auth: {
+          user: process.env.SMTP_USER.trim(),
+          pass: process.env.SMTP_PASSWORD.trim()
+        },
+        family: 4,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+        tls: { rejectUnauthorized: false }
+      });
       await transport.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        from: process.env.SMTP_FROM || process.env.SMTP_USER.trim(),
         to,
         subject,
         text: body,
         html: html || undefined
       });
-      console.log(`[Email Sent] Successfully delivered "${subject}" to ${to} (${label})`);
+      console.log(`[Email Sent] Delivered "${subject}" to ${to} (${attempt.label})`);
       return true;
-    };
-
-    try {
-      // 1. Primary Attempt (with family: 4 to prevent hanging on Linux servers without IPv6 route)
-      return await trySend({
-        host: isGmail ? 'smtp.gmail.com' : process.env.SMTP_HOST,
-        port: port,
-        secure: isSecure,
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASSWORD
-        },
-        family: 4,               // Force IPv4
-        connectionTimeout: 6000, // 6s connection timeout
-        greetingTimeout: 6000,
-        socketTimeout: 8000,
-        tls: { rejectUnauthorized: false }
-      }, `Primary ${port}`);
     } catch (err) {
-      console.error(`[Email Error] Primary SMTP attempt failed for ${to}:`, err.message);
-
-      // 2. Automatic Fallback: If port was 587 and failed (often blocked by cPanel hosting), try SSL port 465
-      if (isGmail && port !== 465) {
-        try {
-          console.log(`[Email Retry] Attempting fallback to Gmail port 465 (SSL) for ${to}...`);
-          return await trySend({
-            host: 'smtp.gmail.com',
-            port: 465,
-            secure: true,
-            auth: {
-              user: process.env.SMTP_USER,
-              pass: process.env.SMTP_PASSWORD
-            },
-            family: 4,
-            connectionTimeout: 6000,
-            greetingTimeout: 6000,
-            socketTimeout: 8000,
-            tls: { rejectUnauthorized: false }
-          }, 'Fallback 465');
-        } catch (fallbackErr) {
-          console.error(`[Email Error] Fallback port 465 also failed for ${to}:`, fallbackErr.message);
-        }
-      }
-      return false;
+      const line = `[${new Date().toISOString()}] [Email Error] ${attempt.label} failed for ${to}: ${err.code || ''} ${err.message}\n`;
+      console.error(line.trim());
+      try {
+        fs.appendFileSync('server_error.log', line);
+      } catch (_) {}
     }
   }
   return false;
@@ -320,16 +317,15 @@ r.post(
           <p style="color:#a0aec0;font-size:12px;margin-bottom:0;">Periyar University · Centralized Placement Management Portal</p>
         </div>`;
 
-      // Dispatch mail in background with error handling so the HTTP request responds immediately (<50ms)
-      mail(email, 'Placement Portal Password Reset Link', textBody, htmlBody)
-        .then((delivered) => {
-          if (!delivered) {
-            console.warn(`[Reset Link Fallback] Token for ${email}: ${resetUrl}`);
-          }
-        })
-        .catch((err) => {
-          console.error(`[Mail Dispatch Error] ${email}:`, err.message);
-        });
+      // Dispatch mail and await result so cPanel/Passenger does not drop background SMTP sockets
+      try {
+        const delivered = await mail(email, 'Placement Portal Password Reset Link', textBody, htmlBody);
+        if (!delivered) {
+          console.warn(`[Reset Link Fallback] Delivery failed for ${email}`);
+        }
+      } catch (err) {
+        console.error(`[Mail Dispatch Error] ${email}:`, err.message);
+      }
     }
 
     res.json({
