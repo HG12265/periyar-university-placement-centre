@@ -92,10 +92,79 @@ const logMail = (msg) => {
   } catch (_) {}
 };
 
+function parseSender() {
+  const explicitEmail = String(process.env.BREVO_SENDER_EMAIL || '').trim();
+  const explicitName = String(process.env.BREVO_SENDER_NAME || '').trim();
+  if (explicitEmail) {
+    return { name: explicitName || 'Periyar University Placement Portal', email: explicitEmail };
+  }
+
+  const rawFrom = String(process.env.SMTP_FROM || '').trim();
+  const match = rawFrom.match(/^"?([^"<]+?)"?\s*<([^>]+)>$/);
+  if (match) {
+    return { name: match[1].trim() || 'Periyar University', email: match[2].trim() };
+  }
+
+  const fallbackEmail = String(process.env.SMTP_USER || rawFrom).trim();
+  return { name: 'Periyar University Placement Portal', email: fallbackEmail };
+}
+
+async function sendViaBrevo(to, subject, body, html = null) {
+  const apiKey = String(process.env.BREVO_API_KEY || '').trim();
+  if (!apiKey) return null;
+
+  const sender = parseSender();
+  if (!sender.email) {
+    logMail(`[Brevo Error] Missing sender email (set BREVO_SENDER_EMAIL or SMTP_FROM) for ${to}`);
+    return false;
+  }
+
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': apiKey,
+        'content-type': 'application/json',
+        accept: 'application/json'
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: to }],
+        subject,
+        textContent: body,
+        ...(html ? { htmlContent: html } : {})
+      }),
+      signal: AbortSignal.timeout(12000)
+    });
+
+    const text = await res.text();
+    if (!res.ok) {
+      logMail(`[Brevo Error] HTTP ${res.status} for ${to}: ${text.slice(0, 300)}`);
+      return false;
+    }
+
+    let messageId = '';
+    try {
+      messageId = JSON.parse(text)?.messageId || '';
+    } catch (_) {}
+    logMail(`[Email Sent] Delivered "${subject}" to ${to} (Brevo HTTPS API) id=${messageId}`);
+    return true;
+  } catch (err) {
+    logMail(`[Brevo Error] Request failed for ${to}: ${err.code || err.name || ''} ${err.message}`);
+    return false;
+  }
+}
+
 async function mail(to, subject, body, html = null) {
+  // 1. Prefer Brevo HTTPS API (Port 443) when configured — bypasses cPanel SMTP Restrictions/Exim hijack
+  if (process.env.BREVO_API_KEY) {
+    const brevoResult = await sendViaBrevo(to, subject, body, html);
+    if (brevoResult) return true;
+  }
+
   if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASSWORD) {
     logMail(
-      `[Email Skipped] Missing SMTP env vars for ${to} (HOST=${Boolean(process.env.SMTP_HOST)}, USER=${Boolean(process.env.SMTP_USER)}, PASS=${Boolean(process.env.SMTP_PASSWORD)})`
+      `[Email Skipped] Missing BREVO_API_KEY and SMTP env vars for ${to}`
     );
     return false;
   }
