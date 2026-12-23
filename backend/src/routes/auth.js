@@ -4,7 +4,7 @@
  * ============================================================================
  * 
  * Provides endpoints for:
- * - POST /api/auth/login           - Email and password sign-in with rate limiting and CSRF issuance.
+ * - POST /api/auth/login           - Email and password sign-in with CSRF issuance.
  * - GET  /api/auth/me              - Returns current session user and active CSRF token.
  * - POST /api/auth/logout          - Destroys active session cookie and DB record.
  * - POST /api/auth/change-password - Mandatory initial password change and credential update.
@@ -14,6 +14,8 @@
  */
 
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
@@ -81,9 +83,20 @@ async function newSession(req, res, user) {
  * Sends transactional email via SMTP if configured in environment variables.
  * Uses IPv4 and strict timeouts to prevent hanging on Linux/cPanel shared servers.
  */
+const serverLogPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../server_error.log');
+const logMail = (msg) => {
+  const line = `[${new Date().toISOString()}] ${msg}\n`;
+  console.log(line.trim());
+  try {
+    fs.appendFileSync(serverLogPath, line);
+  } catch (_) {}
+};
+
 async function mail(to, subject, body, html = null) {
   if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASSWORD) {
-    console.warn(`[Email Skipped] SMTP env vars missing for ${to}`);
+    logMail(
+      `[Email Skipped] Missing SMTP env vars for ${to} (HOST=${Boolean(process.env.SMTP_HOST)}, USER=${Boolean(process.env.SMTP_USER)}, PASS=${Boolean(process.env.SMTP_PASSWORD)})`
+    );
     return false;
   }
 
@@ -123,21 +136,17 @@ async function mail(to, subject, body, html = null) {
         socketTimeout: 15000,
         tls: { rejectUnauthorized: false }
       });
-      await transport.sendMail({
+      const info = await transport.sendMail({
         from: process.env.SMTP_FROM || process.env.SMTP_USER.trim(),
         to,
         subject,
         text: body,
         html: html || undefined
       });
-      console.log(`[Email Sent] Delivered "${subject}" to ${to} (${attempt.label})`);
+      logMail(`[Email Sent] Delivered "${subject}" to ${to} (${attempt.label}) id=${info.messageId}`);
       return true;
     } catch (err) {
-      const line = `[${new Date().toISOString()}] [Email Error] ${attempt.label} failed for ${to}: ${err.code || ''} ${err.message}\n`;
-      console.error(line.trim());
-      try {
-        fs.appendFileSync('server_error.log', line);
-      } catch (_) {}
+      logMail(`[Email Error] ${attempt.label} failed for ${to}: ${err.code || ''} ${err.message}`);
     }
   }
   return false;
@@ -286,6 +295,12 @@ r.post(
   asyncRoute(async (req, res) => {
     const email = emailOf(req.body.email);
     const user = await db.user.findUnique({ where: { email } });
+
+    if (!user || user.status !== 'ACTIVE') {
+      logMail(
+        `[Forgot Password] Skipped for ${email} (${!user ? 'user not found in database' : `status=${user.status}`})`
+      );
+    }
 
     if (user && user.status === 'ACTIVE') {
       const token = secretToken();
